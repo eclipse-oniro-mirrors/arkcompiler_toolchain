@@ -118,115 +118,115 @@ Class *ConditionalBreakpointTest::arrayClass_ = nullptr;
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueInvalidAndVoid)
 {
-    bool invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Invalid(), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Void(), invalid));
-    ASSERT_TRUE(invalid);
+    bool isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Invalid(), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Void(), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueBoolean)
 {
-    bool invalid = false;
-    ASSERT_TRUE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U1(true), invalid));
-    ASSERT_FALSE(invalid);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U1(false), invalid));
-    ASSERT_FALSE(invalid);
+    bool isConditionValid = true;
+    ASSERT_TRUE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U1(true), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U1(false), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueIntegers)
 {
     // Any integer never stops, even non-zero ones, and marks the condition invalid
-    bool invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I8(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I8(INT_NEGATIVE_ONE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U8(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U8(INT_ONE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I16(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I16(INT_NEGATIVE_ONE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U16(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U16(INT_ONE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I32(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I32(INT_NEGATIVE_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U32(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U32(INT_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I64(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I64(INT_NEGATIVE_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U64(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U64(INT_VALUE), invalid));
-    ASSERT_TRUE(invalid);
+    bool isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I8(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I8(INT_NEGATIVE_ONE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U8(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U8(INT_ONE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I16(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I16(INT_NEGATIVE_ONE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U16(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U16(INT_ONE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I32(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I32(INT_NEGATIVE_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U32(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U32(INT_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I64(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I64(INT_NEGATIVE_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U64(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::U64(INT_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueFloatingPoint)
 {
     // Any floating-point number never stops, and marks the condition invalid
-    bool invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_NEGATIVE_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_NAN), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_NEGATIVE_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_INF), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_NEGATIVE_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_NAN), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_NEGATIVE_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_INF), invalid));
-    ASSERT_TRUE(invalid);
+    bool isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_NEGATIVE_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_NAN), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_NEGATIVE_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F32(F32_INF), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_NEGATIVE_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_NAN), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_NEGATIVE_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::F64(F64_INF), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueTaggedSpecialValues)
@@ -234,78 +234,78 @@ TEST_F(ConditionalBreakpointTest, IsConditionTrueTaggedSpecialValues)
     using TaggedValue = coretypes::TaggedValue;
 
     // Non-boolean, non-heap-object tagged values are invalid conditions
-    bool invalid = false;
+    bool isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_UNDEFINED)), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
+        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_UNDEFINED)), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_NULL)), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
+        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_NULL)), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_HOLE)), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
+        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_HOLE)), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_EXCEPTION)), invalid));
-    ASSERT_TRUE(invalid);
+        TypedValue::Tagged(TaggedValue(TaggedValue::VALUE_EXCEPTION)), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 
     // TaggedValue overload: same semantics
-    invalid = false;
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TaggedValue(TaggedValue::VALUE_UNDEFINED), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
+        TaggedValue(TaggedValue::VALUE_UNDEFINED), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TaggedValue(TaggedValue::VALUE_NULL), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
+        TaggedValue(TaggedValue::VALUE_NULL), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TaggedValue(TaggedValue::VALUE_HOLE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
+        TaggedValue(TaggedValue::VALUE_HOLE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TaggedValue(TaggedValue::VALUE_EXCEPTION), invalid));
-    ASSERT_TRUE(invalid);
+        TaggedValue(TaggedValue::VALUE_EXCEPTION), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueTaggedPrimitives)
 {
     using TaggedValue = coretypes::TaggedValue;
 
-    bool invalid = false;
-    ASSERT_TRUE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(true), invalid));
-    ASSERT_FALSE(invalid);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(false), invalid));
-    ASSERT_FALSE(invalid);
+    bool isConditionValid = true;
+    ASSERT_TRUE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(true), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(false), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 
     // Numbers are invalid conditions
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(INT_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(INT_ONE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(INT_NEGATIVE_ONE), invalid));
-    ASSERT_TRUE(invalid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(INT_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(INT_ONE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(INT_NEGATIVE_ONE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_NEGATIVE_ZERO), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(TaggedValue::VALUE_NAN), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_VALUE), invalid));
-    ASSERT_TRUE(invalid);
-    invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_NEGATIVE_VALUE), invalid));
-    ASSERT_TRUE(invalid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_NEGATIVE_ZERO), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(TaggedValue::VALUE_NAN), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
+    isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TaggedValue(F64_NEGATIVE_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueTaggedHeapObjects)
@@ -314,50 +314,50 @@ TEST_F(ConditionalBreakpointTest, IsConditionTrueTaggedHeapObjects)
     ASSERT_NE(object, nullptr);
 
     // Any heap object never stops, unless it unwraps to a boxed boolean.
-    // Heap objects are valid references, so conditionInvalid is NOT set.
-    bool invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(coretypes::TaggedValue(object), invalid));
-    ASSERT_FALSE(invalid);
+    // Heap objects are valid references, so isConditionValid is NOT cleared.
+    bool isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(coretypes::TaggedValue(object), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
     ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(
-        TypedValue::Tagged(coretypes::TaggedValue(object)), invalid));
-    ASSERT_FALSE(invalid);
+        TypedValue::Tagged(coretypes::TaggedValue(object)), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueReferences)
 {
-    // Any reference never stops. References are valid values, so conditionInvalid is NOT set.
-    bool invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(static_cast<ObjectHeader *>(nullptr), invalid));
-    ASSERT_FALSE(invalid);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Reference(nullptr), invalid));
-    ASSERT_FALSE(invalid);
+    // Any reference never stops. References are valid values, so isConditionValid is NOT cleared.
+    bool isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(static_cast<ObjectHeader *>(nullptr), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Reference(nullptr), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 
     auto *object = ObjectHeader::Create(objectClass_);
     ASSERT_NE(object, nullptr);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(object, invalid));
-    ASSERT_FALSE(invalid);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Reference(object), invalid));
-    ASSERT_FALSE(invalid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(object, isConditionValid));
+    ASSERT_TRUE(isConditionValid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Reference(object), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(CreateString(""), invalid));
-    ASSERT_FALSE(invalid);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(CreateString("true"), invalid));
-    ASSERT_FALSE(invalid);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Reference(CreateString("true")), invalid));
-    ASSERT_FALSE(invalid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(CreateString(""), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(CreateString("true"), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::Reference(CreateString("true")), isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 
     constexpr uint32_t EMPTY_ARRAY_LENGTH = 0U;
     constexpr uint32_t ARRAY_LENGTH = 5U;
 
     auto *emptyArray = coretypes::Array::Create(arrayClass_, EMPTY_ARRAY_LENGTH);
     ASSERT_NE(emptyArray, nullptr);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(emptyArray, invalid));
-    ASSERT_FALSE(invalid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(emptyArray, isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 
     auto *array = coretypes::Array::Create(arrayClass_, ARRAY_LENGTH);
     ASSERT_NE(array, nullptr);
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(array, invalid));
-    ASSERT_FALSE(invalid);
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(array, isConditionValid));
+    ASSERT_TRUE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, IsConditionTrueAssignmentExpression)
@@ -366,9 +366,9 @@ TEST_F(ConditionalBreakpointTest, IsConditionTrueAssignmentExpression)
     // The assignment expression evaluates to the assigned value, which is Int 5,
     // not a boolean. This should mark the condition as invalid.
     constexpr int32_t ASSIGNED_INT_VALUE = 5;
-    bool invalid = false;
-    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I32(ASSIGNED_INT_VALUE), invalid));
-    ASSERT_TRUE(invalid);
+    bool isConditionValid = true;
+    ASSERT_FALSE(ConditionalBreakpoint::IsConditionTrue(TypedValue::I32(ASSIGNED_INT_VALUE), isConditionValid));
+    ASSERT_FALSE(isConditionValid);
 }
 
 TEST_F(ConditionalBreakpointTest, ShouldStopAtUnresolvedBreakpoint)
