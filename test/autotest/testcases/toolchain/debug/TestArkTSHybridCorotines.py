@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Copyright (c) 2025 Huawei Device Co., Ltd.
+Copyright (c) 2025-2026 Huawei Device Co., Ltd.
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
@@ -147,7 +147,9 @@ class TestArkTSHybridCorotines(TestCase):
         # main thread: Debugger.scriptParsed
         ################################################################################################################
         response = await self.debugger_impl.recv("Debugger.scriptParsed", main_thread)
-        self.common_utils.assert_equal(response['params']['url'], self.config['file_path']['export_static'])
+        export_static_url = self.common_utils.assert_arkts_source_url(
+            response['params']['url'], self.config['file_path']['export_static'])
+        self.config['file_path']['export_static'] = export_static_url
         self.common_utils.assert_equal(response['params']['endLine'], 2147483647)
         response = await self.debugger_impl.recv("Debugger.paused", main_thread)
         self.common_utils.assert_equal(response['params']['callFrames'][0]['url'], self.config['file_path']['export_static'])

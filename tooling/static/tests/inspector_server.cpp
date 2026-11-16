@@ -647,7 +647,7 @@ protected:
             if (!location.has_value()) {
                 continue;
             }
-            EXPECT_EQ(location->sourceFile, "AsyncStackPromiseTest.ets");
+            EXPECT_EQ(location->sourceFile, "AsyncStackPromiseTest.ats");
             lineNumbers.push_back(location->lineNumber);
         }
         return lineNumbers;
@@ -697,7 +697,7 @@ protected:
                 auto lineNumber = (*frameObject)->template GetValue<JsonObject::NumT>("lineNumber");
                 ASSERT_NE(url, nullptr);
                 ASSERT_NE(lineNumber, nullptr);
-                ASSERT_EQ(*url, "AsyncStackPromiseTest.ets");
+                ASSERT_EQ(*url, "AsyncStackPromiseTest.ats");
                 ASSERT_GE(*lineNumber, 0);
             });
     }
@@ -864,7 +864,7 @@ protected:
             }
             auto url = (*frame)->GetValue<JsonObject::StringT>("url");
             auto lineNumber = (*frame)->GetValue<JsonObject::NumT>("lineNumber");
-            if (url != nullptr && *url == "AsyncStackPromiseTest.ets" && lineNumber != nullptr &&
+            if (url != nullptr && *url == "AsyncStackPromiseTest.ats" && lineNumber != nullptr &&
                 *lineNumber == expectedLineNumber) {
                 return true;
             }
@@ -1226,7 +1226,7 @@ testing::Matcher<JsonObject::JsonObjPointer> CreateFrameMatcher(std::string func
 {
     return testing::Pointee(JsonProperties(
         JsonProperty<JsonObject::StringT> {"functionName", functionName},
-        JsonProperty<JsonObject::StringT> {"scriptId", scriptId}, JsonProperty<JsonObject::StringT> {"url", "main.ets"},
+        JsonProperty<JsonObject::StringT> {"scriptId", scriptId}, JsonProperty<JsonObject::StringT> {"url", "main.ats"},
         JsonProperty<JsonObject::NumT> {"lineNumber", 23}, JsonProperty<JsonObject::NumT> {"columnNumber", 0}));
 }
 
@@ -1267,7 +1267,7 @@ TEST_F(ServerTest, CallDebuggerPausedSerializesAsyncStackTrace)
     };
 
     auto resolveFrame = [](const AsyncStackFrameView &frame) {
-        return std::optional<AsyncFrameSourceLocation> {AsyncFrameSourceLocation {"main.ets", 24U}};
+        return std::optional<AsyncFrameSourceLocation> {AsyncFrameSourceLocation {"main.ats", 24U}};
     };
     std::vector<std::string> scriptIds;
     EXPECT_CALL(server, CallMock(g_sessionId, "Debugger.scriptParsed", testing::_))
@@ -1313,7 +1313,7 @@ TEST_F(ServerTest, CreateAsyncStackTraceSkipsSegmentsWithoutResolvableFrames)
     };
 
     auto resolveFrame = [](const AsyncStackFrameView &) {
-        return std::optional<AsyncFrameSourceLocation> {AsyncFrameSourceLocation {"main.ets", -1}};
+        return std::optional<AsyncFrameSourceLocation> {AsyncFrameSourceLocation {"main.ats", -1}};
     };
 
     ASSERT_EQ(inspectorServer.CreateAsyncStackTrace(snapshotView, resolveFrame), nullptr);
@@ -1412,7 +1412,7 @@ TEST_F(ServerTest, OnCallDebuggerGetScriptSource)
 
 TEST_F(ServerTest, OnCallDebuggerGetScriptSourceUsesPandaFileIdentity)
 {
-    constexpr std::string_view SOURCE_FILE = "main.ets";
+    constexpr std::string_view SOURCE_FILE = "main.ats";
     constexpr std::string_view FIRST_IDENTITY = "modules/first.abc";
     constexpr std::string_view SECOND_IDENTITY = "modules/second.abc";
 

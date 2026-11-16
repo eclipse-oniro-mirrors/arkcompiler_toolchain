@@ -117,6 +117,19 @@ class CommonUtils(object):
         assert actual != expected, f"\nThe expected is same as the actual: {actual}"
 
     @staticmethod
+    def assert_arkts_source_url(actual, expected):
+        '''
+        Accept an externally supplied ArkTS source URL with either suffix during the migration.
+        '''
+        if expected.endswith((".ets", ".ats")):
+            source_stem = expected[:-4]
+            expected_urls = (source_stem + ".ets", source_stem + ".ats")
+        else:
+            expected_urls = (expected,)
+        assert actual in expected_urls, f"\nExpected one of: {expected_urls}\nActual: {actual}"
+        return actual
+
+    @staticmethod
     def get_variables_from_properties(properties, prefix_name):
         '''
         properties是Runtime.getProperties协议返回的变量信息
