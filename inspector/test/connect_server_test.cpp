@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2024 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <atomic>
 #include "gtest/gtest.h"
 #include "inspector/connect_inspector.h"
 #include "inspector/connect_server.h"
@@ -48,12 +49,14 @@ public:
     static constexpr char STOP_RECORD_MESSAGE_TEST[] = "rsNodeStopRecord";
     static constexpr char ARKUI_MESSAGE[] = "{\"method\": \"ArkUI.test\"}";
     static constexpr char WMS_MESSAGE[] = "{\"method\": \"WMS.test\"}";
+    static constexpr char CANGJIE_MESSAGE_TEST[] = "cangjie profiler";
 
     static constexpr char HELLO_INSPECTOR_CLIENT[] = "hello inspector client";
     static constexpr char INSPECTOR_SERVER_OK[]    = "inspector server ok";
     static constexpr char INSPECTOR_RUN[]          = "inspector run";
     static constexpr char INSPECTOR_QUIT[]         = "inspector quit";
     static constexpr int32_t WAIT_TIME = 2;
+    static constexpr int32_t CLIENT_WAIT_TIME = WAIT_TIME * 2;
 #endif
 };
 
@@ -61,32 +64,156 @@ bool g_profilerFlag = false;
 bool g_connectFlag = false;
 int32_t g_createInfoId = 0;
 int32_t g_instanceId = 1;
+bool g_profilerCalled = false;
+std::atomic<bool> g_startRecordCalled = false;
+std::atomic<bool> g_stopRecordCalled = false;
+std::atomic<bool> g_debugModeCalled = false;
 std::string g_arkUIMsg = "";
 std::string g_wMSMsg = "";
+std::string g_cangjieMsg = "";
 
 void CallbackInit()
 {
-    auto profilerCb = [](bool flag) -> void {
-        g_profilerFlag = flag;
-    };
-    SetProfilerCallback(profilerCb);
+    g_profilerFlag = false;
+    g_connectFlag = false;
+    g_createInfoId = 0;
+    g_profilerCalled = false;
+    g_startRecordCalled = false;
+    g_stopRecordCalled = false;
+    g_debugModeCalled = false;
+    g_arkUIMsg = "";
+    g_wMSMsg = "";
+    g_cangjieMsg = "";
+
+    SetProfilerCallback(nullptr);
 
     auto connectCb = [](bool flag) -> void {
         g_connectFlag = flag;
     };
     SetConnectCallback(connectCb);
 
+    // All request callbacks are unregistered first to test error responses.
+    SetDebugModeCallBack(nullptr);
+    SetSwitchCallBack(nullptr, g_instanceId);
+    SetRecordCallback(nullptr, nullptr);
+    SetArkUICallback(nullptr);
+    SetWMSCallback(nullptr);
+    CJCallback cangjieCallback;
+    SetCangjieCallback(cangjieCallback);
+
+    GTEST_LOG_(INFO) << "ConnectServerTest::CallbackInit finished";
+}
+
+HWTEST_F(ConnectServerTest, InspectorBasicTest, testing::ext::TestSize.Level0)
+{
+    ASSERT_TRUE(WaitForConnection());
+}
+
+#if defined(OHOS_PLATFORM)
+static std::string CallbackErrorMessage(const char *command, const char *callbackName)
+{
+    return std::string(command) + " failed: " + callbackName + " callback is not registered";
+}
+
+static void SendInitialInspectorRequests(WebSocketClient &clientSocket)
+{
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::CONNECTED_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::OPEN_ARKUI_STATE_PROFILER_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::REQUEST_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::START_RECORD_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::STOP_RECORD_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::ARKUI_MESSAGE));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::WMS_MESSAGE));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::CANGJIE_MESSAGE_TEST));
+}
+
+static void VerifyCallbackErrorResponses(WebSocketClient &clientSocket)
+{
+    EXPECT_STREQ(clientSocket.Decode().c_str(), ConnectServerTest::HELLO_INSPECTOR_CLIENT);
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(
+        ConnectServerTest::OPEN_ARKUI_STATE_PROFILER_TEST, "setArkUIStateProfilerStatus"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(ConnectServerTest::REQUEST_MESSAGE_TEST,
+        "createLayoutInfo"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(
+        ConnectServerTest::START_RECORD_MESSAGE_TEST, "startRecord"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(
+        ConnectServerTest::STOP_RECORD_MESSAGE_TEST, "stopRecord"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage("ArkUI", "ArkUI"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage("WMS", "WMS"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(ConnectServerTest::CANGJIE_MESSAGE_TEST,
+        "Cangjie"));
+}
+
+static void SendRegisteredInspectorRequests(WebSocketClient &clientSocket)
+{
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::OPEN_ARKUI_STATE_PROFILER_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::REQUEST_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::START_RECORD_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::STOP_RECORD_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::ARKUI_MESSAGE));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::WMS_MESSAGE));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::CANGJIE_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::STOPDEBUGGER_MESSAGE_TEST));
+    EXPECT_TRUE(clientSocket.SendReply(ConnectServerTest::CLOSE_ARKUI_STATE_PROFILER_TEST));
+}
+
+static void RunInspectorClient(int appPid)
+{
+    WebSocketClient clientSocket;
+    ASSERT_TRUE(clientSocket.InitToolchainWebSocketForSockName(std::to_string(appPid)));
+    ASSERT_TRUE(clientSocket.ClientSendWSUpgradeReq());
+    ASSERT_TRUE(clientSocket.ClientRecvWSUpgradeRsp());
+    SendInitialInspectorRequests(clientSocket);
+    VerifyCallbackErrorResponses(clientSocket);
+    std::string recv = clientSocket.Decode();
+    EXPECT_STREQ(recv.c_str(), ConnectServerTest::INSPECTOR_SERVER_OK);
+    if (strcmp(recv.c_str(), ConnectServerTest::INSPECTOR_SERVER_OK) == 0) {
+        SendRegisteredInspectorRequests(clientSocket);
+    }
+
+    sleep(ConnectServerTest::CLIENT_WAIT_TIME);
+    clientSocket.Close();
+}
+
+static bool VerifyInitialServerState()
+{
+    EXPECT_FALSE(g_profilerCalled);
+    EXPECT_FALSE(g_profilerFlag);
+    EXPECT_EQ(g_createInfoId, 0);
+    EXPECT_TRUE(g_connectFlag);
+    EXPECT_TRUE(g_arkUIMsg.empty());
+    EXPECT_TRUE(g_wMSMsg.empty());
+    EXPECT_TRUE(g_cangjieMsg.empty());
+    EXPECT_FALSE(g_startRecordCalled);
+    EXPECT_FALSE(g_stopRecordCalled);
+    EXPECT_FALSE(g_debugModeCalled);
+    return !testing::Test::HasFailure();
+}
+
+static void RegisterConnectorCallbacks()
+{
+    auto profilerCb = [](bool flag) -> void {
+        g_profilerCalled = true;
+        g_profilerFlag = flag;
+    };
+    SetProfilerCallback(profilerCb);
+
     auto debugModeCb = []() -> void {
-        GTEST_LOG_(INFO) << "Execute DebugModeCallBack.";
+        g_debugModeCalled = true;
     };
     SetDebugModeCallBack(debugModeCb);
+
     auto createInfoCb = [](int32_t id) -> void {
         g_createInfoId = id;
     };
     SetSwitchCallBack(createInfoCb, g_instanceId);
 
-    auto startRecordFunc = []() -> void {};
-    auto stopRecordFunc = []() -> void {};
+    auto startRecordFunc = []() -> void {
+        g_startRecordCalled = true;
+    };
+    auto stopRecordFunc = []() -> void {
+        g_stopRecordCalled = true;
+    };
     SetRecordCallback(startRecordFunc, stopRecordFunc);
 
     auto arkUICb = [](const char *msg) -> void {
@@ -99,13 +226,28 @@ void CallbackInit()
     };
     SetWMSCallback(wMSCb);
 
-    GTEST_LOG_(INFO) << "ConnectServerTest::CallbackInit finished";
+    CJCallback cangjieCb = [](const std::string &message, SendMsgCB) -> void {
+        g_cangjieMsg = message;
+    };
+    SetCangjieCallback(cangjieCb);
 }
 
-HWTEST_F(ConnectServerTest, InspectorBasicTest, testing::ext::TestSize.Level0)
+static bool VerifySecondServerState()
 {
-    ASSERT_TRUE(WaitForConnection());
+    EXPECT_TRUE(g_profilerCalled);
+    EXPECT_EQ(g_createInfoId, g_instanceId);
+    EXPECT_TRUE(g_startRecordCalled);
+    EXPECT_TRUE(g_stopRecordCalled);
+    EXPECT_TRUE(g_debugModeCalled);
+    EXPECT_STREQ(g_arkUIMsg.c_str(), ConnectServerTest::ARKUI_MESSAGE);
+    EXPECT_STREQ(g_wMSMsg.c_str(), ConnectServerTest::WMS_MESSAGE);
+    EXPECT_STREQ(g_cangjieMsg.c_str(), ConnectServerTest::CANGJIE_MESSAGE_TEST);
+    EXPECT_FALSE(g_profilerFlag);
+    EXPECT_FALSE(g_connectFlag);
+    EXPECT_TRUE(WaitForConnection());
+    return !testing::Test::HasFailure();
 }
+#endif
 
 HWTEST_F(ConnectServerTest, InspectorConnectTest, testing::ext::TestSize.Level0)
 {
@@ -121,45 +263,21 @@ HWTEST_F(ConnectServerTest, InspectorConnectTest, testing::ext::TestSize.Level0)
     sleep(WAIT_TIME);
     pid_t pid = fork();
     if (pid == 0) {
-        WebSocketClient clientSocket;
-        ASSERT_TRUE(clientSocket.InitToolchainWebSocketForSockName(std::to_string(appPid)));
-        ASSERT_TRUE(clientSocket.ClientSendWSUpgradeReq());
-        ASSERT_TRUE(clientSocket.ClientRecvWSUpgradeRsp());
-        EXPECT_TRUE(clientSocket.SendReply(CONNECTED_MESSAGE_TEST));
-        EXPECT_TRUE(clientSocket.SendReply(OPEN_ARKUI_STATE_PROFILER_TEST));
-        EXPECT_TRUE(clientSocket.SendReply(REQUEST_MESSAGE_TEST));
-        EXPECT_TRUE(clientSocket.SendReply(START_RECORD_MESSAGE_TEST));
-        EXPECT_TRUE(clientSocket.SendReply(STOP_RECORD_MESSAGE_TEST));
-        EXPECT_TRUE(clientSocket.SendReply(ARKUI_MESSAGE));
-        EXPECT_TRUE(clientSocket.SendReply(WMS_MESSAGE));
-
-        EXPECT_STREQ(clientSocket.Decode().c_str(), HELLO_INSPECTOR_CLIENT);
-        std::string recv = clientSocket.Decode();
-        EXPECT_STREQ(recv.c_str(), INSPECTOR_SERVER_OK);
-        if (strcmp(recv.c_str(), INSPECTOR_SERVER_OK) == 0) {
-            EXPECT_TRUE(clientSocket.SendReply(STOPDEBUGGER_MESSAGE_TEST));
-            EXPECT_TRUE(clientSocket.SendReply(CLOSE_ARKUI_STATE_PROFILER_TEST));
-        }
-
-        sleep(WAIT_TIME * 2);
-        clientSocket.Close();
+        RunInspectorClient(appPid);
+        return;
     } else if (pid > 0) {
         // Waiting for executing the message instruction sent by the client
         sleep(WAIT_TIME);
-        ASSERT_TRUE(g_profilerFlag);
-        ASSERT_EQ(g_createInfoId, g_instanceId);
-        ASSERT_TRUE(g_connectFlag);
-        EXPECT_STREQ(g_arkUIMsg.c_str(), ARKUI_MESSAGE);
-        EXPECT_STREQ(g_wMSMsg.c_str(), WMS_MESSAGE);
-        ASSERT_FALSE(WaitForConnection());
+        ASSERT_TRUE(VerifyInitialServerState());
+        EXPECT_FALSE(WaitForConnection());
 
+        // Register all request callbacks before the client sends commands again.
+        RegisterConnectorCallbacks();
         SendMessage(INSPECTOR_SERVER_OK);
 
         // Waiting for executing the message instruction sent by the client
         sleep(WAIT_TIME);
-        ASSERT_FALSE(g_profilerFlag);
-        ASSERT_FALSE(g_connectFlag);
-        ASSERT_TRUE(WaitForConnection());
+        ASSERT_TRUE(VerifySecondServerState());
 
         StopServer("InspectorConnectTest");
     }
