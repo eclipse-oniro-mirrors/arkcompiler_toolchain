@@ -1,104 +1,88 @@
-# AGENTS
+# WebSocket 传输
 
-This file provides guidance for AI agents when working with code in the websocket component.
+> 本目录新增结构或功能、调整协议或构建目标时，必须同步本指南、根指南及对应知识文档。
 
-## Project Overview
+## 1. 项目定位
 
-This is a **WebSocket protocol implementation** (RFC 6455) for the OpenHarmony ArkCompiler toolchain. It provides the communication layer between DevEco Studio (IDE) and running ArkTS applications, enabling debugging, profiling, and runtime communication capabilities.
+按 RFC 6455 为 IDE 与运行时提供阻塞式传输。该模块通过静态库和 source set 链入 Inspector 与连接服务。
 
-## Architecture
+## 2. 目录与职责
 
-The implementation follows a clean separation of concerns with three main classes:
+| 任务 | 实现入口 | 修改风险 |
+|---|---|---|
+| 连接与收发 | websocket_base.h 管理连接状态、帧编解码与同步；server/ 接受 TCP 或 Unix 域连接，client/ 发起握手。 | 🔴 重连期间的收发归属 |
+| 握手或协议变更 | handshake_helper.cpp、http.cpp 处理 HTTP Upgrade；web_socket_frame.h、frame_builder.cpp 定义帧与构造逻辑，检查掩码、续帧、PING/PONG 和 CLOSE。 | 🔴 客户端握手兼容性 |
+| 套接字与连接时序 | network.cpp 封装底层操作；参见 [服务端时序](server/README.md)。 | 🔴 底层套接字生命周期 |
 
-### Core Components
+## 3. 知识路由
 
-1. **WebSocketBase** (`websocket_base.h/cpp`)
-   - Abstract base class providing common WebSocket functionality
-   - Manages connection states: CONNECTING → OPEN → CLOSING → CLOSED
-   - Handles frame encoding/decoding with RFC 6455 compliance
-   - Thread-safe operations using `std::shared_mutex`
-   - Atomic connection state management
+先读[WebSocket 传输子系统说明](../docs/knowledge/WebSocket-Subsystem.md)，再按任务定位。
 
-2. **WebSocketServer** (`server/websocket_server.h/cpp`)
-   - Server-side implementation accepting WebSocket connections
-   - Supports both TCP sockets and Unix domain sockets
-   - Thread-safe with callbacks for connection lifecycle events
-   - HTTP handshake and connection validation
-   - Typical usage: spawn a server thread that calls `AcceptNewConnection()`, then loops on `Decode()` and `SendReply()`
+| 任务 | 修改路径 | 术语 | 先核对 |
+|---|---|---|---|
+| 服务端接入 | [server/websocket_server.cpp](server/websocket_server.cpp) | `AcceptNewConnection` | 接受连接与读取帧的线程约束 |
+| 客户端接入 | [client/websocket_client.cpp](client/websocket_client.cpp) | `WebSocketClient` | 握手和掩码方向 |
+| 消息发送 | [websocket_base.cpp](websocket_base.cpp) | `SendReply` | 重连期间的消息归属 |
 
-3. **WebSocketClient** (`client/websocket_client.h/cpp`)
-   - Client-side implementation for connecting to WebSocket servers
-   - Supports TCP and Unix domain socket connections
-   - Handles WebSocket handshake (upgrade request/response)
-   - Built on top of WebSocketBase
+### 3.1 握手、读循环与关闭
 
-### Supporting Components
+| 阶段 | 实现约定 |
+|---|---|
+| 建连 | AcceptNewConnection 将 CLOSED 原子切换为 CONNECTING，再检查 serverUp_。HTTP/1.1 握手检查 Connection 和 Upgrade 的值，按大小写无关方式匹配。服务端接收带掩码的客户端帧，客户端拒绝带掩码的服务端帧。 |
+| 读循环 | 同一连接串行 Decode。入口状态非 OPEN 可返回空串，读帧或校验失败可返回 disconnect。参照 WsServer 同时检查 IsConnected()，避免关闭后空转。 |
+| 发送 | SendReply 支持 TEXT、BINARY、CONTINUATION，并由进程级 g_sendReplymutex 串行化。PONG 回显 PING 负载；PONG/CLOSE 走 SendUnderLock，使用连接级共享锁。为避免消息发到新连接，应错开接入与业务发送。 |
+| 关闭 | CloseConnection 执行 OPEN → CLOSING。CloseConnectionSocket 先通知 close/fail 回调，再 shutdown、关闭套接字并切到 CLOSED。回调注册在启动前完成，重连或销毁须等关闭流程结束。 |
 
-- **WebSocketFrame** (`web_socket_frame.h`): Frame structure definitions
-- **FrameBuilder** (`frame_builder.h/cpp`): Frame construction utilities
-- **HandshakeHelper** (`handshake_helper.h/cpp`): HTTP WebSocket handshake helpers
-- **HTTP** (`http.h/cpp`): HTTP protocol utilities for handshake
-- **Network** (`network.h/cpp`): Low-level socket operations
-- **StringUtils** (`string_utils.h`): String utility functions
+## 4. 约束与边界
 
-### Thread Safety Model
+服务端线程依次 AcceptNewConnection、Decode。AcceptNewConnection 须与自身、SendReply、Decode 错开。外部线程调用 SendReply 时，应通过关闭与失败回调同步连接生命周期，防止向重连后的客户端发送旧消息。
 
-- All operations are blocking (not async)
-- Server thread runs `AcceptNewConnection()` and `Decode()` loop
-- External threads can safely call `SendReply()`, `CloseConnection()`, and `Close()` concurrently
-- Use callbacks (`SetCloseConnectionCallback`, `SetFailConnectionCallback`) to synchronize external threads with connection closure
-- **Critical:** `AcceptNewConnection()` must not be called concurrently with `SendReply()` or `Decode()` (race condition)
+编辑前声明、需先确认的变更以及技能调用场景见[根指南](../AGENTS.md)。
 
-See `server/README.md` for detailed sequence diagrams and state machine documentation.
+### 4.1 禁止项（Do not）
 
-## Build Commands
+- ❌ 不要让 AcceptNewConnection 与 Decode 并发。
 
-This component uses the GN build system. **Note:** The websocket component does not produce a standalone shared library (.so). Instead, it is compiled as static libraries and source sets that are linked into other components' shared libraries.
+### 4.2 需确认项（Ask before）
 
-Build commands are run from the OpenHarmony root directory:
+- 改变连接关闭回调或收发线程契约时，先确认 Inspector 调用方。
+
+## 5. 验证与完成标准
+
+test/ 下的 websocket_test.cpp、frame_builder_test.cpp、http_decoder_test.cpp、web_socket_frame_test.cpp 分别检查连接、组帧、HTTP 解码和帧结构。
+
+在 OpenHarmony 源码根目录执行
 
 ```bash
-# Build inspector (which includes websocket)
 ./build.sh --product-name rk3568 --build-target ark_debugger
-
-# Build connect server (which includes websocket)
 ./build.sh --product-name rk3568 --build-target connectserver_debugger
 ```
 
-## Testing
-
-### Test Structure
-
-Located in `test/` directory:
-- `websocket_test.cpp` - Main WebSocket functionality tests (connection, send/receive, frame encoding/decoding)
-- `frame_builder_test.cpp` - Frame construction tests
-- `http_decoder_test.cpp` - HTTP decoding tests
-- `web_socket_frame_test.cpp` - Frame structure tests
-
-Test targets: `WebSocketTest` (defined in `test/BUILD.gn`)
-
-### Running Tests
-
-From the `ark_standalone_build` directory, you can use the standalone build commands without pulling the full OpenHarmony code:
+在已有 rk3568 构建图的 Linux x86_64 主机上，从 OpenHarmony 源码根目录运行单测
 
 ```bash
-cd ark_standalone_build
-python ark.py x64.debug WebSocketTestAction  # Single test (debug build)
-python ark.py x64.release ut                 # All tests (release build)
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 arkcompiler/toolchain/websocket/test:WebSocketTestActionWithoutQemu
 ```
 
-## Protocol Compliance
+在已配置的 ark_standalone_build 根目录执行
 
-The implementation follows **RFC 6455** WebSocket protocol:
-- TEXT, BINARY, CONTINUATION frame types
-- Control frames: CLOSE, PING, PONG
-- Proper masking/unmasking for client frames
-- Graceful connection closing with status codes
-- Handshake via HTTP Upgrade mechanism
+```bash
+python ark.py x64.debug WebSocketTestAction
+python ark.py x64.release ut
+```
 
-## Integration Context
+当 run_with_qemu=true 时，普通 *Action 组的依赖可能为空。需要主机结果时使用 *ActionWithoutQemu，并核对实际测试日志。
 
-This WebSocket component is part of the larger ArkCompiler toolchain:
-- Used by `inspector/` for session management and message forwarding
-- Used by `tooling/` for debugging and profiling protocol implementation
-- Provides the transport layer for the Chrome DevTools Protocol
+按根指南 §5.3 报告构建与测试各自的结果、未验证项及原因。不得将未执行的验证描述为已通过。
+
+## 6. 技能调用
+
+| 场景 | 调用技能 |
+|---|---|
+| 已合入变更的缺陷复核（环境已安装时） | ai-quality-harness-audit |
+
+## 7. 历史记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |

@@ -14,18 +14,18 @@ ArkTS-Sta 调试详情见 `docs/knowledge/ArkTS-Sta-Subsystem.md`，ArkTS-Dyn �
 
 ### 主链路
 
-DevEco Studio → WsServer → Inspector::OnMessage → 按 sessionId 路由：
+DevEco Studio → WsServer → Inspector::OnMessage。StartDebug 走动态端；socketpair 启用混合模式时按 sessionId 路由：
 - 无 sessionId → ArkTS-Dyn（g_onMessage）
 - 有 sessionId（空或数字）→ ArkTS-Sta（OnMessageStatic）
 
 | 触发词或任务 | 主链路/运行时模型 | 优先入口 | 不变式/维护点 |
 |---|---|---|---|
 | StartDebug / StopDebug / InitializeInspector | 应用线程调用 → 加载动态库 → 初始化 Ark 函数 → 创建 Inspector → 启动 WS 线程 | `inspector.cpp` | **g_inspectors 按 VM 指针 1:1 映射**——同一 VM 不可创建两个 Inspector |
-| OnMessage / sessionId / 混合路由 | WS 线程收到 CDP 消息 → 按 sessionId 路由到 Dyn 或 Sta | `inspector.cpp:326` | **sessionId 必须为空或数字字符串**——非数字值被拒绝，消息丢弃 |
-| g_handle / LibraryLoader / LoadArkDebuggerLibrary / g_hasArkFuncsInited / InitializeArkFunctions | thread_local g_handle 持有首次加载的动态库句柄；g_hasArkFuncsInited 进程级原子标志控制只初始化一次；函数指针进程级共享 | `library_loader.cpp` `inspector.cpp:301` | **首次初始化线程持有 g_handle，初始化标志和函数指针进程级共享**——原因：g_hasArkFuncsInited 使后续线程直接返回，不会重复加载；StartDebug/StopDebug 应保持线程归属一致 |
+| OnMessage / sessionId / 混合路由 | WS 线程收到 CDP 消息 → 按 sessionId 路由到 Dyn 或 Sta | `inspector.cpp` 的 `Inspector::OnMessage` 混合路由分支 | **sessionId 必须为空或数字字符串**——非数字值被拒绝，消息丢弃 |
+| g_handle / LibraryLoader / LoadArkDebuggerLibrary / g_hasArkFuncsInited / InitializeArkFunctions | thread_local g_handle 保存该线程加载的动态库句柄；g_hasArkFuncsInited 进程级原子标志控制只初始化一次；函数指针进程级共享 | `library_loader.cpp` `inspector.cpp` 的 `InitializeArkFunctions` | **执行初始化的线程持有 g_handle，初始化标志和函数指针进程级共享**——原因：g_hasArkFuncsInited 使后续线程直接返回，不会重复加载；StartDebug/StopDebug 应保持线程归属一致 |
 | ConnectServer / ConnectInspector / g_connectMutex | 非调试器域（ArkUI/WMS/Cangjie）的回调注册与消息路由 | `connect_inspector.cpp` | **g_inspector 是全局单例**——原因：StartServerForSocketPair 只允许一个 ConnectServer |
 | init_static / InitializeArkFunctionsForStatic / g_debuggerHandle | 加载 libarkinspector.so 并解析 9 个函数符号 | `init_static.cpp` | **g_debuggerHandle 是全局静态变量**——原因：无线程安全保护，并发调用可能双重加载 |
-| debuggerPostTask_ / DispatchStatus | 消息分派后检查分发状态，按需投递任务到调试线程 | `inspector.cpp:348` | **任务必须执行在正确的调试线程**——原因：线程身份检查，错误线程直接返回 |
+| debuggerPostTask_ / DispatchStatus | 消息分派后检查分发状态，按需投递任务到调试线程 | `inspector.cpp` 的 `Inspector::OnMessage` 中 `g_getDispatchStatus` 检查 | **任务必须执行在正确的调试线程**——原因：线程身份检查，错误线程直接返回 |
 
 ## 边界和分类
 
@@ -34,7 +34,7 @@ DevEco Studio → WsServer → Inspector::OnMessage → 按 sessionId 路由：
 | Inspector（仓库根） | `inspector/` 会话转发层，Dyn 与 Sta 共用入口 | 不是 `tooling/static` 的 Inspector 类（PtHooks 协调器） |
 | LibraryLoader | `library_loader.cpp`，动态加载 libark_tooling.so | 不是 init_static（后者加载 libarkinspector.so） |
 | ConnectServer | `connect_server.cpp`，非调试器域（ArkUI/WMS）的连接管理 | 不是 WsServer（后者是调试器域的 WebSocket 服务端） |
-| g_handle | thread_local，首次初始化线程持有；初始化标志和函数指针进程级共享 | 不是 g_debuggerHandle（全局静态，进程共享） |
+| g_handle | thread_local，执行初始化的线程持有；初始化标志和函数指针进程级共享 | 不是 g_debuggerHandle（全局静态，进程共享） |
 
 ## 锁与线程安全
 
@@ -51,7 +51,7 @@ DevEco Studio → WsServer → Inspector::OnMessage → 按 sessionId 路由：
 - **禁止**从 debug 线程自身调用 StopDebug()——原因：会 pthread_join 自身导致死锁
 - **禁止**混合 CDP 消息中 sessionId 为非数字值——原因：消息被拒绝丢弃
 - **禁止**调用 StartServerForSocketPair() 两次期望创建第二个 ConnectServer——原因：返回 true 不创建
-- **必须**在调用 GetJsBacktrace/OperateJsDebugMessage 后 free 返回的 const char*——原因：不释放内存泄漏
+- GetJsBacktrace/OperateJsDebugMessage 的失败路径可返回字符串字面量，成功路径的分配方式因运行时而异。按 [Inspector 指南](../../inspector/AGENTS.md) 核对来源和释放约定。
 - **必须**在 StoreDebuggerInfo 之后调用 StartDebugForSocketpair——原因：否则 GetEcmaVM 返回 nullptr
 - **禁止**并发调用 InitializeArkFunctionsForStatic——原因：g_debuggerHandle 无锁保护，并发双重加载
 
@@ -84,11 +84,11 @@ DevEco Studio → WsServer → Inspector::OnMessage → 按 sessionId 路由：
 
 ### 验证闭环
 
-构建与测试从 OpenHarmony 源码根执行：
+从 OpenHarmony 源码根目录构建组件。在已有 rk3568 构建图的 Linux x86_64 主机上，第二条命令请求执行 InspectorConnectTest。以测试日志确认实际运行的用例。
 
 ```bash
 ./build.sh --product-name rk3568 --build-target ark_debugger
-./build.sh --product-name rk3568 --build-target InspectorConnectTest
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 arkcompiler/toolchain/inspector/test:InspectorConnectTestActionWithoutQemu
 ```
 
 Done 标准：变更行为实现 + 相关 build/test 已跑或说明无法跑的原因 + 回复含变更文件、验证命令与结果、剩余风险；不得为通过测试删除日志/错误码或绕过安全守卫。
