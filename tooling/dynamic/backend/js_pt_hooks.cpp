@@ -65,11 +65,12 @@ bool JSPtHooks::SingleStep(const JSPtLocation &location)
                                 << ": " << location.GetBytecodeOffset();
             return false;
         }
-        LOG_DEBUGGER(DEBUG) << "JSPtHooks::SingleStep paused by single step from static side";
-        // reset STATIC_TO_DYNAMIC to false to avoid redundant pauses
-        HybridSingleStepper::GetInstance().SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, false);
-        debugger_->NotifyPaused({}, OTHER);
-        return true;
+        if (debugger_->NotifyPaused({}, OTHER)) {
+            LOG_DEBUGGER(DEBUG) << "JSPtHooks::SingleStep paused by single step from static side";
+            HybridSingleStepper::GetInstance().SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, false);
+            return true;
+        }
+        return false;
     }
 
     // pause or step complete

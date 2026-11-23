@@ -166,7 +166,8 @@ bool DebuggerImpl::CheckScriptParsed([[maybe_unused]] const std::string &fileNam
 
 bool DebuggerImpl::IsApplicationFile(const std::string &fileName)
 {
-    if (fileName.empty() || fileName.substr(0, DATA_APP_PATH.length()) != DATA_APP_PATH) {
+    if (fileName.empty() || fileName.length() < DATA_APP_PATH.length() ||
+        fileName.substr(0, DATA_APP_PATH.length()) != DATA_APP_PATH) {
         return false;
     }
     return true;
@@ -322,18 +323,18 @@ bool DebuggerImpl::CheckPauseOnException()
     return true;
 }
 
-void DebuggerImpl::NotifyPaused(std::optional<JSPtLocation> location, PauseReason reason)
+bool DebuggerImpl::NotifyPaused(std::optional<JSPtLocation> location, PauseReason reason)
 {
     if (skipAllPausess_) {
-        return;
+        return false;
     }
 
     if (location.has_value() && !breakpointsState_) {
-        return;
+        return false;
     }
 
     if (reason == EXCEPTION && !CheckPauseOnException()) {
-        return;
+        return false;
     }
 
     Local<JSValueRef> exception = DebuggerApi::GetAndClearException(vm_);
@@ -362,17 +363,20 @@ void DebuggerImpl::NotifyPaused(std::optional<JSPtLocation> location, PauseReaso
             extractor == nullptr || !extractor->MatchLineWithOffset(callbackLineFunc, methodId, offset) ||
             !extractor->MatchColumnWithOffset(callbackColumnFunc, methodId, offset)) {
             LOG_DEBUGGER(ERROR) << "NotifyPaused: unknown file " << location->GetSourceFile();
-            return;
+            return false;
         }
         hitBreakpoints.emplace_back(BreakpointDetails::ToString(detail));
     }
 
     // Do something cleaning on paused
     CleanUpOnPaused();
-    GeneratePausedInfo(reason, hitBreakpoints, exception);
+    if (!GeneratePausedInfo(reason, hitBreakpoints, exception)) {
+        return false;
+    }
+    return true;
 }
 
-void DebuggerImpl::GeneratePausedInfo(PauseReason reason,
+bool DebuggerImpl::GeneratePausedInfo(PauseReason reason,
                                       std::vector<std::string> &hitBreakpoints,
                                       const Local<JSValueRef> &exception)
 {
@@ -385,12 +389,12 @@ void DebuggerImpl::GeneratePausedInfo(PauseReason reason,
     if (isEmptyUnionStack) {
         if (!GenerateCallFrames(&callFrames, true)) {
             LOG_DEBUGGER(ERROR) << "NotifyPaused: GenerateCallFrames failed";
-            return;
+            return false;
         }
     } else {
         if (!GenerateHybridFrames(&callFrames)) {
             LOG_DEBUGGER(ERROR) << "NotifyPaused: GenerateHybridFrames failed";
-            return;
+            return false;
         }
     }
 
@@ -420,6 +424,8 @@ void DebuggerImpl::GeneratePausedInfo(PauseReason reason,
     debuggerState_ = DebuggerState::PAUSED;
     frontend_.WaitForDebugger(vm_);
     DebuggerApi::SetException(vm_, exception);
+
+    return true;
 }
 
 bool DebuggerImpl::IsUserCode(const void *nativeAddress)
@@ -1433,7 +1439,6 @@ void DebuggerImpl::AddBreakpointDetail(const std::string &url,
     *outId = BreakpointDetails::ToString(metaData);
 }
 
-
 DispatchResponse DebuggerImpl::SetBreakpointByUrl(const SetBreakpointByUrlParams &params,
                                                   std::string *outId,
                                                   std::vector<std::unique_ptr<Location>> *outLocations,
@@ -1944,6 +1949,9 @@ static std::unique_ptr<RemoteObject> ConvertFromUnifiedRemoteObject(
     auto remoteObj = std::make_unique<RemoteObject>();
 
     switch (unifiedObj.type) {
+        case panda::tooling::hybrid_step::UnifiedRemoteObject::Type::UNDEFINED:
+            remoteObj->SetType("undefined");
+            break;
         case panda::tooling::hybrid_step::UnifiedRemoteObject::Type::NULL_VALUE:
             remoteObj->SetType("object");
             remoteObj->SetSubType("null");
@@ -1976,7 +1984,6 @@ static std::unique_ptr<RemoteObject> ConvertFromUnifiedRemoteObject(
             remoteObj->SetType("object");
             remoteObj->SetSubType("array");
             break;
-        case panda::tooling::hybrid_step::UnifiedRemoteObject::Type::UNDEFINED:
         default:
             remoteObj->SetType("undefined");
             break;
@@ -1992,7 +1999,7 @@ static std::unique_ptr<RemoteObject> ConvertFromUnifiedRemoteObject(
     return remoteObj;
 }
 
-// Helper Function to convert UnifiedScope to Scope
+// Helper function to convert UnifiedScope to Scope
 static std::unique_ptr<Scope> ConvertFromUnifiedScope(
     const panda::tooling::hybrid_step::UnifiedScope &unifiedScope)
 {
@@ -2010,71 +2017,75 @@ static std::unique_ptr<Scope> ConvertFromUnifiedScope(
             scope->SetType(Scope::Type::Local());
             break;
     }
-
+    
     scope->SetObject(std::move(remoteObj));
     return scope;
-}
-
-void DebuggerImpl::ProcessStaticFrame(const void *frame, CallFrameId &callFrameId,
-                                      std::vector<std::unique_ptr<CallFrame>> *callFrames)
-{
-    panda::tooling::hybrid_step::UnifiedFrameInfo frameInfo;
-    if (!panda::tooling::hybrid_step::FrameInfoExtractor::Get().ExtractStaticFrameInfo(frame, frameInfo)
-        || !frameInfo.hasInfo) {
-        return;
-    }
-    auto callFrame = std::make_unique<CallFrame>();
-    callFrame->SetCallFrameId(callFrameId);
-    callFrame->SetFunctionName(frameInfo.methodName);
-    callFrame->SetUrl(frameInfo.sourceFile);
-    auto location = std::make_unique<Location>();
-    location->SetScriptId(0).SetLine(frameInfo.lineNumber).SetColumn(frameInfo.columnNumber);
-    callFrame->SetLocation(std::move(location));
-    callFrame->SetIsStaticFrame(true);
-
-    std::vector<std::unique_ptr<Scope>> scopes;
-    for (const auto &unifiedScope : frameInfo.scopeChain) {
-        scopes.push_back(ConvertFromUnifiedScope(unifiedScope));
-    }
-    if (frameInfo.thisObject.has_value()) {
-        callFrame->SetThis(ConvertFromUnifiedRemoteObject(frameInfo.thisObject.value()));
-    }
-    callFrame->SetScopeChain(std::move(scopes));
-    callFrames->emplace_back(std::move(callFrame));
-    callFrameId++;
-}
-
-void DebuggerImpl::ProcessDynamicFrame(const void *frame, CallFrameId &callFrameId,
-                                       std::vector<std::unique_ptr<CallFrame>> *callFrames)
-{
-    const FrameHandler *frameHandler = static_cast<const FrameHandler *>(frame);
-    if (DebuggerApi::IsNativeMethod(frameHandler)) {
-        LOG_DEBUGGER(INFO) << "ProcessDynamicFrame: Skip CFrame and Native method";
-        return;
-    }
-    auto callFrame = std::make_unique<CallFrame>();
-    if (GenerateCallFrame(callFrame.get(), frameHandler, callFrameId, true)) {
-        SaveCallFrameHandler(frameHandler);
-        callFrames->emplace_back(std::move(callFrame));
-        callFrameId++;
-    }
 }
 
 bool DebuggerImpl::GenerateHybridFrames(std::vector<std::unique_ptr<CallFrame>> *callFrames)
 {
     if (!isHybrid_) return false;
     CallFrameId callFrameId = 0;
-    bool success = DebuggerApi::ForEachFrameInHybridStack(vm_,
-        [this, &callFrameId, callFrames](const void *frame, bool isStaticFrame) {
-            if (isStaticFrame) {
-                ProcessStaticFrame(frame, callFrameId, callFrames);
-            } else {
-                ProcessDynamicFrame(frame, callFrameId, callFrames);
+
+    // Use ForEachFrameInHybridStack to iterate through all frames (static + dynamic)
+    struct HybridFrameCollectorData {
+        DebuggerImpl *debugger;
+        CallFrameId &callFrameId;
+        std::vector<std::unique_ptr<CallFrame>> *callFrames;
+    } data {this, callFrameId, callFrames};
+    DebuggerApi::ForEachFrameInHybridStack(vm_,
+        [](const void *frame, bool isStaticFrame, void *userData) {
+        auto *d = static_cast<HybridFrameCollectorData *>(userData);
+        if (isStaticFrame) {
+            // Process static (ArkTS) frame
+            // For static frames, we need to request frame info from static debugger through hybrid_step
+            panda::tooling::hybrid_step::UnifiedFrameInfo frameInfo;
+
+            if (panda::tooling::hybrid_step::FrameInfoExtractor::Get().ExtractStaticFrameInfo(frame, frameInfo)
+                && frameInfo.hasInfo) {
+                // Create CallFrame for static frame
+                std::unique_ptr<CallFrame> callFrame = std::make_unique<CallFrame>();
+                callFrame->SetCallFrameId(d->callFrameId);
+                callFrame->SetFunctionName(frameInfo.methodName);
+                callFrame->SetUrl(frameInfo.sourceFile);
+                auto location = std::make_unique<Location>();
+                location->SetScriptId(0).SetLine(frameInfo.lineNumber).SetColumn(frameInfo.columnNumber);
+                callFrame->SetLocation(std::move(location));
+                callFrame->SetIsStaticFrame(true);
+
+                // Convert scope chain from UnifiedFrameInfo
+                std::vector<std::unique_ptr<Scope>> scopes;
+                // Use the scope chain provided by static debugger
+                for (const auto &unifiedScope : frameInfo.scopeChain) {
+                    scopes.push_back(ConvertFromUnifiedScope(unifiedScope));
+                }
+
+                if (frameInfo.thisObject.has_value()) {
+                    callFrame->SetThis(ConvertFromUnifiedRemoteObject(frameInfo.thisObject.value()));
+                }
+
+                callFrame->SetScopeChain(std::move(scopes));
+                d->callFrames->emplace_back(std::move(callFrame));
+                d->callFrameId++;
             }
-        });
-    if (!success) {
-        LOG_DEBUGGER(ERROR) << "GenerateHybridFrames: ForEachFrameInHybridStack failed";
-    }
+        } else {
+            // Process dynamic (JS) frame
+            const FrameHandler *frameHandler = static_cast<const FrameHandler *>(frame);
+
+            if (DebuggerApi::IsNativeMethod(frameHandler)) {
+                LOG_DEBUGGER(INFO) << "GenerateHybridFrames: Skip CFrame and Native method";
+                return;
+            }
+
+            std::unique_ptr<CallFrame> callFrame = std::make_unique<CallFrame>();
+            if (d->debugger->GenerateCallFrame(callFrame.get(), frameHandler, d->callFrameId, true)) {
+                d->debugger->SaveCallFrameHandler(frameHandler);
+                d->callFrames->emplace_back(std::move(callFrame));
+                d->callFrameId++;
+            }
+        }
+    }, &data);
+
     return !callFrames->empty();
 }
 

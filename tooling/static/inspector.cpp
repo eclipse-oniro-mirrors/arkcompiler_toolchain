@@ -116,7 +116,9 @@ static RemoteObject ConvertFromUnifiedRemoteObject(const panda::tooling::hybrid_
     }
 }
 
-Inspector::Inspector(Server &server, DebugInterface &debugger) : inspectorServer_(server), debugger_(debugger)
+
+Inspector::Inspector(Server &server, DebugInterface &debugger)
+    : inspectorServer_(server), debugger_(debugger)
 {
     if (!HandleError(debugger_.RegisterHooks(this))) {
         return;
@@ -277,16 +279,15 @@ void Inspector::ResolveBreakpoints(const panda_file::File &file, const panda_fil
 
 bool Inspector::NeedSkippedForSingleStep(Method *method)
 {
-    auto methodName = utf::Mutf8AsCString(method->GetName().data);
-    auto className = utf::Mutf8AsCString(method->GetClassName().data);
+    auto methodName = std::string(utf::Mutf8AsCString(method->GetName().data));
+    auto className = std::string(utf::Mutf8AsCString(method->GetClassName().data));
     // NOTE: skip class constructor for ETSGLOBAL and constructor for UI component
-    if ((std::string(methodName) == "<cctor>" && std::string(className).find("ETSGLOBAL") != std::string::npos) ||
-        (std::string(methodName) == "<ctor>" && std::string(className).find("__EntryWrapper") != std::string::npos)) {
+    if ((methodName == "<cctor>" && className.find("ETSGLOBAL") != std::string::npos) ||
+        (methodName == "<ctor>" && className.find("__EntryWrapper") != std::string::npos)) {
         return true;
     }
     // NOTE: skip lambda-lambda-invoke_X function for any singleStep operation
-    if ((std::string(methodName) == "<ctor>") &&
-        (std::string(className).find("lambda-lambda_invoke") != std::string::npos)) {
+    if (methodName == "<ctor>" && className.find("lambda-lambda_invoke") != std::string::npos) {
         LOG(DEBUG, DEBUGGER) << "Skipping SingleStep of methodName: " << methodName << " className: " << className;
         return true;
     }
@@ -797,16 +798,29 @@ void Inspector::EnumerateHybridFrames(ObjectRepository &objectRepository, FrameI
                                       const InspectorServer::FrameInfoHandler &handler)
 {
     const void *vm = ets::interop::js::GetEcmaVM();
+    struct InspectorFrameData {
+        const void *vm;
+        DebugInfoCache &debugInfoCache;
+        ObjectRepository &objectRepository;
+        const InspectorServer::FrameInfoHandler &handler;
+        FrameId &frameId;
+    } frameData {vm, debugInfoCache_, objectRepository, handler, frameId};
     ets::interop::js::ForEachFrameInUnionStack(
-        [this, vm, &objectRepository, &frameId, &handler](const void *frame, bool isStaticFrame) {
+        [](const void *frame, bool isStaticFrame, void *userData) {
+            auto *d = static_cast<InspectorFrameData *>(userData);
             if (isStaticFrame) {
-                ProcessStaticFrame(static_cast<const PtFrame *>(frame), debugInfoCache_, objectRepository, frameId,
-                                   handler);
+                auto *staticFrame = static_cast<const arkplatform::StaticFrameInfo *>(frame);
+                auto *method = static_cast<Method *>(staticFrame->methodPtr);
+                auto *interpFrame = static_cast<Frame *>(staticFrame->framePtr);
+                tooling::PtDebugFrame ptFrame(method, interpFrame);
+                ProcessStaticFrame(&ptFrame, d->debugInfoCache, d->objectRepository, d->frameId, d->handler);
             } else {
-                ProcessDynamicFrame(vm, frame, frameId, handler);
+                ProcessDynamicFrame(d->vm, frame, d->frameId, d->handler);
             }
-        });
+        },
+        &frameData);
 }
+
 
 void Inspector::DebuggableThreadPostSuspend(PtThread thread, ObjectRepository &objectRepository,
                                             const std::vector<BreakpointId> &hitBreakpoints, ObjectHeader *exception,
@@ -862,16 +876,8 @@ Expected<EvaluationResult, std::string> Inspector::Evaluate(PtThread thread, con
         return Unexpected(std::string("Expression evaluation can be done only on pause"));
     }
 
-    size_t totalFrames = GetFrameCount(thread);
-    if (frameNumber < 0 || frameNumber >= totalFrames) {
-        return Unexpected(std::string("Invalid frameNumber."));
-    }
-
     std::string bytecode;
-    if (!Base64Decoder::Decode(bytecodeBase64, bytecode)) {
-        return Unexpected(std::string("EvaluateValue: base64 decode failed"));
-    }
-
+    Base64Decoder::Decode(bytecodeBase64, bytecode);
     auto optResult = debuggableThread->EvaluateExpression(frameNumber, bytecode);
     if (!optResult) {
         return Unexpected(std::move(optResult.Error()));
@@ -926,23 +932,6 @@ DebuggableThread *Inspector::GetDebuggableThread(PtThread thread)
 {
     auto it = threads_.find(thread);
     return it != threads_.end() ? &it->second : nullptr;
-}
-
-size_t Inspector::GetFrameCount(PtThread thread)
-{
-    size_t totalFrames = 0;
-    HandleError(debugger_.EnumerateFrames(thread, [this, &totalFrames](const PtFrame &frame) {
-        std::string_view sourceFile;
-        std::string_view methodName;
-        int32_t lineNumber;
-        debugInfoCache_.GetSourceLocation(frame, sourceFile, methodName, lineNumber);
-        if (sourceFile.empty()) {
-            return false;
-        }
-        totalFrames++;
-        return true;
-    }));
-    return totalFrames;
 }
 
 void Inspector::Disable(PtThread thread)

@@ -27,7 +27,7 @@ class DebugInfoCache;
  * @brief Frame information provider for static (ArkTS) frames
  *
  * This class implements the IFrameInfoProvider interface for extracting
- * debugging information from static ArkTS frames.
+ * debugging information from static ArkTS frames via StaticFrameInfo.
  */
 class StaticFrameProvider : public panda::tooling::hybrid_step::IFrameInfoProvider {
 public:
@@ -36,7 +36,7 @@ public:
 
     /**
      * @brief Extract frame information from a static (ArkTS) frame
-     * @param framePtr Pointer to PtFrame
+     * @param framePtr Pointer to StaticFrameInfo (from ForEachInteropFrame callback)
      * @param info Output parameter to store the extracted information
      * @return true if extraction was successful, false otherwise
      */

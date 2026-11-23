@@ -80,7 +80,7 @@ public:
     void OnOpen(std::function<void()> &&handler);
     void OnFail(std::function<void()> &&handler);
 
-    void CallDebuggerPaused(DebuggerPausedParams params);
+    void CallDebuggerPaused(DebuggerPausedParams pausedParams);
     void CallDebuggerResumed(PtThread thread);
     void CallDebuggerScriptParsed(ScriptId scriptId, std::string_view sourceFile);
     std::unique_ptr<AsyncStackTrace> CreateAsyncStackTrace(const AsyncStackSnapshotView &snapshotView,
