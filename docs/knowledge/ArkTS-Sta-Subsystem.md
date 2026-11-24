@@ -4,7 +4,7 @@
 
 ## 概述
 
-ArkTS-Sta 是面向静态类型 ArkTS 的 CDP（Chrome 开发者工具协议）调试实现：`Inspector` 实现 `PtHooks` 挂载 VM 事件，经 `InspectorServer` 把 CDP JSON 消息分发到各 CDP 协议域处理器，`DebuggableThread` 在每个应用线程上驱动断点命中与单步状态机。最关键的架构边界：**ObjectRepository 操作必须在应用线程持 mutator lock 时进行；VM 死亡后任何操作前必须经 `CheckVmDead()` 守卫**。
+ArkTS-Sta 是面向静态类型 ArkTS 的 CDP调试实现：`Inspector` 实现 `PtHooks` 挂载 VM 事件，经 `InspectorServer` 把 CDP JSON 消息分发到各 CDP 协议域处理器，`DebuggableThread` 在每个应用线程上驱动断点命中与单步状态机。最关键的架构边界：**ObjectRepository 操作必须在应用线程持 mutator lock 时进行；VM 死亡后任何操作前必须经 `CheckVmDead()` 守卫**。
 
 高频修改路径（按改动频率与回归风险排序）：`inspector.cpp`（事件回调/协议接线）> `debugger/breakpoint_storage.cpp` + `thread_state.cpp`（断点与单步语义）> `inspector_server.cpp`（CDP 处理器注册）> `debugger/object_repository.cpp`（对象检视，受 mutator lock 约束）。
 
@@ -33,7 +33,7 @@ Where to look（任务→入口）：
 
 | 触发词或任务 | 主链路/运行时模型 | 优先入口 | 不变式/维护点 |
 |---|---|---|---|
-| `InspectorServer` / `OnCallDebugger*` / `OnCallRuntime*` / `OnCallProfiler*` / `CallDebuggerPaused` / `CallDebuggerScriptParsed` | WebSocket 收 CDP JSON → Server::OnCall 注册的 handler → 分发到 Inspector → 构造 JsonObjectBuilder 响应（callFrames/scopes/remoteObjects） | `inspector_server.cpp/h` | **server 线程方法与应用线程方法不可混用**——原因：DebuggableThread 头注释显式标注 Continue/StepInto/IsPaused 在 server 线程、OnMethodEntry/OnSingleStep/OnException 在 app 线程，跨线程调用破坏 mutex_ 状态机 |
+| `InspectorServer` / `OnCallDebugger*` / `OnCallRuntime*` / `CallDebuggerPaused` / `CallDebuggerScriptParsed` | WebSocket 收 CDP JSON → Server::OnCall 注册的 handler → 分发到 Inspector → 构造 JsonObjectBuilder 响应（callFrames/scopes/remoteObjects） | `inspector_server.cpp/h` | **server 线程方法与应用线程方法不可混用**——原因：DebuggableThread 头注释显式标注 Continue/StepInto/IsPaused 在 server 线程、OnMethodEntry/OnSingleStep/OnException 在 app 线程，跨线程调用破坏 mutex_ 状态机 |
 | `SessionManager` / `GetSessionIdByThread` / `GetThreadBySessionId` / `AddSession` / `RemoveSession` | 维护 PtThread↔sessionId 映射，受 mutex_ 保护 | `session_manager.cpp/h` | **会话映射查询必须持锁**——原因：多线程并发连接/断开会使 std::map 迭代器失效 |
 | `SourceManager` / `GetScriptId` / `GetSourceFileName` / `ScriptId` | 源文件名↔ScriptId 双向映射，CDP `Debugger.scriptParsed` 用 | `source_manager.cpp/h` | **ScriptId 空间与 BreakpointId/RemoteObjectId 独立**——原因：numeric_id.h 各 ID 类型独立计数，混用致会话映射错乱 |
 
@@ -49,7 +49,7 @@ Where to look（任务→入口）：
 | 触发词或任务 | 主链路/运行时模型 | 优先入口 | 不变式/维护点 |
 |---|---|---|---|
 | `BreakpointStorage` / `SetBreakpoint` / `RemoveBreakpoint` / `ResolveBreakpoints` / `breakpointLocations_` / `breakpointsActive_` | 设断点→创建 Breakpoint/ConditionalBreakpoint；文件加载时 ResolveBreakpoints 解析行号→PtLocation 多重映射；命中查 breakpointLocations_ | `debugger/breakpoint_storage.cpp/h` | **breakpointLocations_ 是多重映射，一位置多断点**——原因：同一 PtLocation 可被多断点命中，遍历须取全 vector 而非第一个 |
-| `Breakpoint` / `ConditionalBreakpoint` / `BreakpointBase` / `ShouldStopAt` / `IsConditionTrue` / `IsUrlPattern` / `SetLocations` | Breakpoint 无条件多位置；ConditionalBreakpoint 单位置、条件字节码命中时经 EvaluationEngine 求值，**仅 boolean 求值结果为 true 才停**（U1/tagged boolean/boxed boolean），其他类型（数值、字符串、对象等）一律不停 | `debugger/breakpoint.cpp/h` `debugger/conditional_breakpoint.cpp/h` | **Breakpoint 多位置、ConditionalBreakpoint 单位置**——原因：ConditionalBreakpoint 仅 location_（optional），混用语义会丢条件或断点无法解析 |
+| `Breakpoint` / `ConditionalBreakpoint` / `BreakpointBase` / `ShouldStopAt` / `IsConditionTrue` / `IsUrlPattern` / `SetLocations` | Breakpoint 无条件多位置；ConditionalBreakpoint 单位置、条件字节码命中时经 EvaluationEngine 求值，**仅 boolean 求值结果为 true 才停**（U1/tagged boolean/boxed boolean），其余类型（数值、字符串、对象等）一律不停 | `debugger/breakpoint.cpp/h` `debugger/conditional_breakpoint.cpp/h` | **Breakpoint 多位置、ConditionalBreakpoint 单位置**——原因：ConditionalBreakpoint 仅 location_（optional），混用语义会丢条件或断点无法解析 |
 | `ThreadState` / `StepKind` / `STEP_INTO` / `STEP_OVER` / `STEP_OUT` / `BREAK_ON_START` / `CONTINUE_TO` / `OnSingleStep` | 状态机：StepKind 决定 OnSingleStep/OnMethodEntry 是否暂停；stepLocations_ 语义随步类变 | `debugger/thread_state.cpp/h` | **`BREAK_ON_START` 不随新连接 Reset 清除**——原因：头注释明示 BREAK_ON_START 在 Reset 期间不重置以保留断起点语义，误清致初始入口不暂停 |
 | `DebuggableThread` / `OnMethodEntry` / `OnFramePop` / `IsPaused` / `BreakOnStart` / `ResetObjectRepository` | 每应用线程一个，私有继承 PtThreadEvaluationEngine；server 线程发步进指令，app 线程回调驱动 | `debugger/debuggable_thread.cpp/h` | **步进指令发到未暂停线程无效**——原因：步进靠 OnSingleStep 回调，运行中线程无 step 事件 |
 
@@ -61,6 +61,8 @@ Where to look（任务→入口）：
 | `EvaluationEngine` / `PtThreadEvaluationEngine` / `EvaluateExpression` / `ExpressionWrapper` / `base64` | IDE 发 base64 字节码→Inspector::Evaluate→PtThreadEvaluationEngine 在指定 frameNumber 应用线程求值→TypedValue+异常 | `evaluation/evaluation_engine.cpp/h` `evaluation/base64.h` | **求值在目标应用线程执行**——原因：PtThreadEvaluationEngine 绑定特定 ManagedThread，操作其栈帧，跨线程访问错栈 |
 
 ### 调试信息缓存与混合帧
+
+跨运行时 provider 的选择、失败返回和双向步进的验证见[混合调试的帧提取与单步](Hybrid-Step.md)。
 
 | 触发词或任务 | 主链路/运行时模型 | 优先入口 | 不变式/维护点 |
 |---|---|---|---|
@@ -137,13 +139,11 @@ Where to look（任务→入口）：
 
 ### 验证闭环
 
-构建与测试从仓库根执行：
+从 OpenHarmony 源码根目录构建组件。在已有 rk3568 构建图的 Linux x86_64 主机上，第二条命令请求执行 arkinspector_tests。以测试日志确认实际运行的用例。
 
 ```bash
-cd arkcompiler/toolchain
-# 最小验证：构建静态库 + 单测
 ./build.sh --product-name rk3568 --build-target libarkinspector_plus
-./build.sh --product-name rk3568 --build-target arkinspector_tests
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 arkcompiler/toolchain/tooling/static/tests:arkinspector_testsActionWithoutQemu
 ```
 
 任务级验证（按变更类型选最小集）：

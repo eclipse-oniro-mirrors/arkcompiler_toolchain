@@ -26,7 +26,7 @@ ArkTS-Sta（静态调试）见 `docs/knowledge/ArkTS-Sta-Subsystem.md`，仓库�
 | SingleStepper / StepInto / StepOver / StepOut / pauseOnNextByteCode_ | 步进时创建 SingleStepper，捕获当前栈深度；OnSingleStep 中判断步进完成 | `backend/js_single_stepper.cpp` | **pauseOnNextByteCode_ 是一次性标志**——原因：消费后立即重置为 false，不重置会每次都暂停 |
 | DebuggerExecutor / GetValue / SetValue / CmptEvaluateValue | 暂停时变量访问，按 Local→Lexical→Module→Global 顺序搜索 | `backend/debugger_executor.cpp` | **CmptEvaluateValue 须设置 EvalFrameHandler**——原因：底层 ASSERT frameHandler 非空，不设置会崩溃 |
 | EvaluateOnCallFrame / SwitchContext | 求值时切换 VM 上下文到调试器全局环境，求值后恢复 | `agent/debugger_impl.cpp` | **求值后必须恢复原始上下文**——原因：不恢复会污染后续执行上下文 |
-| HybridSingleStepper / STATIC_TO_DYNAMIC / DYNAMIC_TO_STATIC | 混合步进标志；STATIC_TO_DYNAMIC 立即重置避免重复暂停；DYNAMIC_TO_STATIC 在 StepInto/StepOut 设 true、Resume 设 false | `backend/js_pt_hooks.cpp` | **STATIC_TO_DYNAMIC 标志须立即重置**——原因：不重置致每次 SingleStep 都暂停 |
+| HybridSingleStepper / STATIC_TO_DYNAMIC / DYNAMIC_TO_STATIC | 两个方向各自记录步进请求 | [混合调试的帧提取与单步](Hybrid-Step.md) | JSPtHooks::SingleStep 遇到内部行保留 STATIC_TO_DYNAMIC，遇到用户代码行后清除并通知暂停。 |
 | debugger_service / InitializeDebugger / UninitializeDebugger | C 导出符号，运行时入口；每个入口检查 VM/JsDebuggerManager 非空 | `debugger_service.cpp` | **InitializeDebugger 是幂等的**——原因：重复初始化直接返回错误，不覆盖已有 handler |
 | CleanUpOnPaused / CleanUpRuntimeProperties | 每次暂停时清理 callFrameHandlers_ 和 scopeObjects_；释放所有 Global<JSValueRef> 句柄 | `agent/debugger_impl.cpp` | **每次暂停必须清理 Global 句柄**——原因：不释放会泄漏 VM 全局句柄，最终致 GC 问题 |
 | firstTime_ / BREAK_ON_START / DisableFirstTimeFlag | firstTime_ 初始 true，SingleStep 中触发 BREAK_ON_START；LoadModule/SendableMethodEntry 重置（非 launch accelerate 模式） | `backend/js_pt_hooks.cpp` | **firstTime_ 在 LoadModule 时重置**——原因：新脚本加载后需要在入口暂停 |
@@ -81,7 +81,7 @@ ArkTS-Sta（静态调试）见 `docs/knowledge/ArkTS-Sta-Subsystem.md`，仓库�
 | 调试器服务生命周期 | `tooling/dynamic/debugger_service.cpp` |
 | CDP Debugger 域 | `tooling/dynamic/agent/debugger_impl.cpp` |
 | CDP Runtime 域 | `tooling/dynamic/agent/runtime_impl.cpp` |
-| CDP HeapProfiler 域 | `tooling/dynamic/agent/heapprofiler_impl.cpp` |
+| CDP 堆分析域注册 | `tooling/dynamic/dispatcher.cpp` |
 | 协议类型定义 | `tooling/dynamic/base/` |
 
 ### 测试锚点
@@ -96,16 +96,11 @@ ArkTS-Sta（静态调试）见 `docs/knowledge/ArkTS-Sta-Subsystem.md`，仓库�
 
 ### 验证闭环
 
-构建与测试从 OpenHarmony 源码根执行：
+从 OpenHarmony 源码根目录构建组件。在已有 rk3568 构建图的 Linux x86_64 主机上，第二条命令请求执行 DebuggerTest。以测试日志确认实际运行的用例。
 
 ```bash
-# 最小验证：构建动态库 + 单测
 ./build.sh --product-name rk3568 --build-target libark_ecma_debugger
-./build.sh --product-name rk3568 --build-target DebuggerTest
-./build.sh --product-name rk3568 --build-target DebuggerEntryTest
-./build.sh --product-name rk3568 --build-target DebuggerCInterpTest
-./build.sh --product-name rk3568 --build-target DebuggerClientTest
-./build.sh --product-name rk3568 --build-target DebuggerCIntClientTest
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 arkcompiler/toolchain/tooling/dynamic/test:DebuggerTestActionWithoutQemu
 ```
 
 任务级验证（按变更类型选最小集）：
@@ -114,7 +109,7 @@ ArkTS-Sta（静态调试）见 `docs/knowledge/ArkTS-Sta-Subsystem.md`，仓库�
 |---|---|
 | 后端 hooks/步进器/变量访问 | 构建 + 跑 `DebuggerTest` |
 | CDP 域处理器/Dispatcher | 构建 + 跑 `DebuggerTest` |
-| ProtocolHandler | 构建 + 跑 `DebuggerTest` + `protocol_handler_test.cpp` |
+| ProtocolHandler | 运行 DebuggerTest 中的 protocol_handler_test.cpp 用例 |
 | 调试器服务生命周期 | 构建 + 跑 `debugger_service_test.cpp`（含在 DebuggerTest 中） |
 
 Done 标准：变更行为实现 + 相关 build/test 已跑或说明无法跑的原因 + 回复含变更文件、验证命令与结果、剩余风险；不得为通过测试删除日志/错误码或绕过安全守卫。

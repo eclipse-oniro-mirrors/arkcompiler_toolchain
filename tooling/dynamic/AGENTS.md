@@ -1,173 +1,100 @@
-# AGENTS
+# ArkTS 动态调试
 
-This file provides guidance for AI agents when working with code in the dynamic tooling module.
+> 本目录新增结构或功能、调整协议或构建目标时，必须同步本指南、根指南及对应知识文档。
 
-## Project Overview
+## 1. 项目定位
 
-This is the **Dynamic Tooling Module** of the Ark Compiler, part of the OpenHarmony ecosystem. It implements a Chrome DevTools Protocol-compatible debugging and profiling interface for **dynamically-typed ArkTS** (ArkTS-Dyn) code running on OpenHarmony.
+针对 EcmaVM 实现 CDP 调试和调优；静态类型 ArkTS 的实现见相邻 static/。
 
-### Dynamic vs Static ArkTS Tooling
+## 2. 目录与职责
 
-The Ark Compiler toolchain has two separate debugging implementations:
+| 任务 | 实现入口 | 修改风险 |
+|---|---|---|
+| 接入命令、回复和事件 | debugger_service.cpp 管理生命周期；ProtocolHandler 对接 JsDebuggerManager，Dispatcher 按协议域分派。 | 🔴 消息投递的线程归属 |
+| 修改协议域 | agent/ 下 DebuggerImpl 管理断点、步进和调用栈，RuntimeImpl 管理对象与求值；性能采样、堆快照、页面与追踪由各域处理。base/ 提供 PtParams、PtReturns、PtEvents 和 JSON 编解码。 | 🔴 IDE 依赖的协议格式 |
+| VM 钩子与变量 | backend/js_pt_hooks.cpp 将 VM 事件交给调试器；debugger_executor.cpp 读写暂停上下文中的局部、词法、模块和全局变量。 | 🔴 暂停上下文的有效期 |
+| 排查单步 | 从 Debugger.stepOver 跟到 DebuggerImpl、backend/js_single_stepper.cpp，再从 JSPtHooks 的单步回调检查字节码位置、栈深与暂停事件。 | 🔴 单步暂停位置 |
+| 客户端 | client/ 提供 arkdb 和 ark_multi 所用的客户端代码。 | 🟡 命令行与协议的兼容性 |
 
-- **`@arkcompiler/toolchain/tooling/dynamic`** (this directory) - For dynamically-typed ArkTS (ArkTS-Dyn, JavaScript-like runtime behavior)
-- **`@arkcompiler/toolchain/tooling/static`** - For statically-typed ArkTS (ArkTS-Sta, with compile-time type checking)
+## 3. 知识路由
 
-Both modules implement the Chrome DevTools Protocol but are optimized for their respective language variants. The dynamic module uses the ECMAScript VM (EcmaVM) and supports JavaScript-compatible debugging features.
+先读[ArkTS 动态调试子系统说明](../../docs/knowledge/ArkTS-Dyn-Subsystem.md)，再按任务定位。
 
-## Directory Structure
+| 任务 | 修改路径 | 术语 | 先核对 |
+|---|---|---|---|
+| 路由命令 | [dispatcher.cpp](dispatcher.cpp) | `Dispatcher` | 协议域与方法的匹配 |
+| 暂停与恢复 | [agent/debugger_impl.cpp](agent/debugger_impl.cpp) | `DebuggerState` | 步进前的暂停条件 |
+| 处理单步 | [backend/js_pt_hooks.cpp](backend/js_pt_hooks.cpp) | `JSPtHooks` | 跨运行时暂停的触发位置 |
 
-```
-dynamic/
-├── agent/                   # Chrome DevTools Protocol domain implementations (Debugger, Runtime, Profiler, etc.)
-├── backend/                 # Low-level debugging hooks and execution control for EcmaVM
-├── base/                    # Protocol base types and JSON serialization utilities
-├── client/                  # Client-side tool
-├── test/                    # Unit tests and integration tests
-├── utils/                   # Shared utility functions
-├── debugger_service.cpp/h   # Debugger service initialization and lifecycle management
-├── dispatcher.cpp/h         # Protocol command routing and dispatching
-└── protocol_handler.cpp/h   # Debug client communication and message handling
-```
+### 3.1 消息、暂停与异步栈
 
-## Architecture
+| 入口 | 修改时核对 |
+|---|---|
+| InitializeDebugger、ProtocolHandler | 已安装 handler 的 VM 跳过重复初始化。Inspector 线程通过 DispatchCommand 入队，VM 线程在 DebuggerManagedScope 内由 ProcessCommand 批量分派并保存、恢复异常状态。响应和通知经 ProtocolChannel 回传。 |
+| Dispatcher | Runtime、Debugger、DOM、CSS、Overlay、Target、Page、Animation 为常规域。CPU 采样、堆分析和 Tracing 分别受对应 ECMASCRIPT_SUPPORT_* 开关控制。 |
+| JSPtHooks、DebuggerExecutor | 创建临时 JS 句柄、解析脚本或发送暂停通知的 VM 回调需要 LocalScope。变量求值须成对设置和清除 EvalFrameHandler。 |
+| DebuggerImpl、RuntimeImpl | Enable 可直接进入 ENABLED，Debugger.pause 在运行态也会读取状态。步进或恢复要求 PAUSED；暂停周期的清理须覆盖帧句柄与全局对象句柄。 |
+| hybrid/dynamic_frame_provider.cpp | 保留帧身份、作用域及 null、undefined、函数、对象的类型差异。双向步进标志的验证见[混合调试专题](../../docs/knowledge/Hybrid-Step.md)。 |
+| GenerateAsyncFrames、Paused::ToJson | 从 VM 栈生成 AsyncStack，并序列化为 asyncStackTrace。改变父链时核对 Debugger.setAsyncCallStackDepth 对输出深度的控制。 |
 
-The implementation follows a layered architecture with clear separation between protocol handling, domain logic, and backend execution:
+## 4. 约束与边界
 
-### Core Components
+DebuggerState 的状态转换在 VM 线程进行。步进和恢复以 PAUSED 为前提。扩展 CDP 命令时同步对应域的 ProtocolsList。
 
-**Protocol Handler** (`protocol_handler.cpp/h`)
-- Manages communication with debug clients over TCP
-- Handles message queuing and dispatching
-- Registered with the VM's JsDebuggerManager
-- Coordinates response callbacks to the client
+编辑前声明、需先确认的变更以及技能调用场景见[根指南](../../AGENTS.md)。
 
-**Dispatcher** (`dispatcher.cpp/h`)
-- Routes Chrome DevTools Protocol commands to appropriate handlers
-- Parses JSON protocol messages and validates them
-- Dispatches to domain-specific implementation classes
-- Supports cross-language debugging scenarios
+### 4.1 禁止项（Do not）
 
-**Agent Layer** (`agent/`)
-Protocol domain implementations for Chrome DevTools Protocol:
+- ❌ 不要在未暂停时发起步进。
 
-- `DebuggerImpl` - Breakpoints, stepping, call stacks, exception debugging
-- `RuntimeImpl` - Runtime evaluation, object properties, remote object mapping
-- `ProfilerImpl` - CPU profiling with sampling (excluded on Windows/mac)
-- `HeapProfilerImpl` - Memory heap snapshots and profiling (excluded on Windows/mac)
-- `TargetImpl` - Target discovery and lifecycle management
-- `PageImpl` - Page/resource management and script loading
-- `DOMImpl`, `CSSImpl`, `AnimationImpl`, `OverlayImpl` - Inspection and UI debugging features
-- `TracingImpl` - Performance tracing capabilities
+### 4.2 需确认项（Ask before）
 
-**Backend Layer** (`backend/`)
-- `js_pt_hooks.cpp/h` - Implements PtHooks interface, the bridge between EcmaVM and debugger
-  - EcmaVM calls these hooks during execution (SingleStep, Breakpoint, Exception, etc.)
-  - Returns pause/continue decisions to VM
-- `debugger_executor.cpp/h` - Variable access and modification in paused execution context
-  - GetValue/SetValue for Local, Lexical, Module, and Global scopes
-- `js_single_stepper.cpp/h` - Single stepping controller (STEP_INTO, STEP_OVER, STEP_OUT)
-  - Monitors bytecode offset, stack depth, and step ranges to determine when to pause
+- 改变协议返回值或 VM 线程的状态转换时，先确认 IDE 和运行时调用方。
 
-**Protocol Base** (`base/`)
-- Chrome DevTools Protocol type definitions and JSON handling
-- `pt_json.cpp/h` - JSON serialization/deserialization
-- `PtParams` - Protocol parameter types
-- `PtReturns` - Protocol response types
-- `PtEvents` - Protocol event types
-- `PtScript` - Script representation and metadata
-- `pt_base64.cpp/h` - Base64 encoding/decoding utilities
+## 5. 验证与完成标准
 
-### Communication Flow
+test/BUILD.gn 定义 DebuggerTest 等套件。按修改点选择调试器、分派、JSON 或 VM 钩子用例。已有 out/rk3568 构建图时可用下列 Ninja 目标执行主机单测。
 
-```
-Client Commands:
-Client (TCP) → ProtocolHandler → Dispatcher → AgentImpl → BackendHooks → EcmaVM
-                                      ↓
-                              PtJSON serialization
-
-VM Events (Reverse Flow):
-EcmaVM → PtHooks (JSPtHooks) → AgentImpl → ProtocolHandler → Client
-```
-
-
-### How Debugging Works: SingleStep Example
-
-When a user clicks "Step Over" in DevEco Studio:
-
-1. **Client → VM**: CDP command `Debugger.stepOver` sent via WebSocket
-2. **Dispatcher** routes to `DebuggerImpl::StepOver()`
-3. **DebuggerImpl** creates a `SingleStepper` (STEP_OVER mode) and sets `pauseOnNextByteCode_ = true`
-4. **EcmaVM** continues executing bytecode
-5. **EcmaVM** calls `hooks_->SingleStep(location)` after each bytecode instruction
-6. **JSPtHooks::SingleStep()** calls `DebuggerImpl::NotifySingleStep(location)`
-7. **SingleStepper** checks if:
-   - Current bytecode offset is out of step range?
-   - Stack depth changed (for STEP_OVER/STEP_OUT)?
-8. If step complete → **JSPtHooks** returns `true` → **EcmaVM pauses**
-9. **DebuggerImpl** sends `Debugger.paused` event to client with call stack and variables
-
-**Key Point**: PtHooks is the bridge - EcmaVM doesn't know about DebuggerImpl, it just calls the interface.
-
-## Building
-
-This project uses the **GN (Generate Ninja)** build system, integrated with the larger OpenHarmony/ArkCompiler build infrastructure.
-
-### Build Commands
-
-Full OpenHarmony build (from OpenHarmony root directory):
+在 OpenHarmony 源码根目录执行
 
 ```bash
-# Build the debugger for dynamically-typed ArkTS
 ./build.sh --product-name rk3568 --build-target libark_ecma_debugger
-
-# Build the CLI debugger tool
 ./build.sh --product-name rk3568 --build-target arkdb
-
-# Build the multi-threaded testing tool
 ./build.sh --product-name rk3568 --build-target ark_multi
 ```
 
-## Testing
-
-### Test Structure
-
-Located in `test/` directory:
-- `debugger_impl_test.cpp` - Core debugger functionality tests (breakpoints, stepping, call stacks)
-- `dispatcher_test.cpp` - Protocol command dispatch and routing tests
-- `pt_json_test.cpp`, `pt_params_test.cpp`, `pt_returns_test.cpp` - Protocol JSON serialization/deserialization tests
-- `js_pt_hooks_test.cpp` - Backend hook integration tests with EcmaVM
-- ...
-
-Test targets: `DebuggerTest` and related test suites (defined in `test/BUILD.gn`)
-
-### Running Tests
-
-On a full OpenHarmony source tree (Linux host), build and run the host unit tests directly via ninja (no standalone checkout needed):
+在 OpenHarmony 源码根目录执行
 
 ```bash
-# All 5 dynamic-module host UTs (build + run), from the OpenHarmony root:
-ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain/tooling/dynamic/test:host_unittest'
-
-# Or a single suite (compile + run):
-ninja -w dupbuild=warn -C out/rk3568 \
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain/tooling/dynamic/test:host_unittest'
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 \
     'arkcompiler/toolchain/tooling/dynamic/test:DebuggerTestActionWithoutQemu'
-# Equivalently via build.sh: ./build.sh --product-name rk3568 \
-#    --build-target 'arkcompiler/toolchain/tooling/dynamic/test:host_unittest'
-
-# Host artifacts of the dynamic module (libark_tooling.so, libark_client.so, arkdb, ark_multi):
-ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain:ark_toolchain_dynamic_host_packages'
+prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain:ark_toolchain_dynamic_host_packages'
 ```
 
-Test binaries and resources land in the host-toolchain output directory of `out/rk3568/` (binaries in `tests/unittest/toolchain/toolchain/`, `.abc` fixtures next to the test's obj dir, `libjsdebugtest.so`/`libdebugger_entry.so` in `test/test/`).
+主机套件分别覆盖核心调试（DebuggerTest）、入口（DebuggerEntryTest）、C 解释器（DebuggerCInterpTest）及两种客户端（DebuggerClientTest、DebuggerCIntClientTest）。
 
-Alternatively, from the `ark_standalone_build` directory, you can use the standalone build commands without pulling the full OpenHarmony code:
+在已配置的 ark_standalone_build 根目录执行
 
 ```bash
-cd ark_standalone_build
-python ark.py x64.debug DebuggerTestAction        # Core tests (debug build)
-python ark.py x64.debug DebuggerEntryTestAction   # Entry tests (debug build)
-python ark.py x64.debug DebuggerClientTestAction  # Client tests (debug build)
-...
-python ark.py x64.release ut                       # All tests (release build)
+python ark.py x64.debug DebuggerTestAction
+python ark.py x64.debug DebuggerEntryTestAction
+python ark.py x64.debug DebuggerClientTestAction
+python ark.py x64.release ut
 ```
+
+当 run_with_qemu=true 时，普通 *Action 组的依赖可能为空。需要主机结果时使用 *ActionWithoutQemu，并核对实际测试日志。
+
+按根指南 §5.3 报告构建与测试各自的结果、未验证项及原因。不得将未执行的验证描述为已通过。
+
+## 6. 技能调用
+
+| 场景 | 调用技能 |
+|---|---|
+| 已合入变更的缺陷复核（环境已安装时） | ai-quality-harness-audit |
+
+## 7. 历史记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |
