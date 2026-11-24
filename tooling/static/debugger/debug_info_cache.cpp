@@ -41,6 +41,24 @@ std::string FindSourceCode(const disasm::DisasmBackedDebugInfoExtractor &debugIn
     }
     return {};
 }
+
+const panda_file::LocalVariableInfo *SelectInnermostVariable(const panda_file::LocalVariableTable &variables,
+                                                             const panda_file::LocalVariableInfo &candidate,
+                                                             uint32_t frameOffset)
+{
+    const panda_file::LocalVariableInfo *innermost = &candidate;
+    for (const auto &other : variables) {
+        if (other.name == candidate.name && other.IsAccessibleAt(frameOffset) &&
+            other.startOffset > innermost->startOffset) {
+            LOG(DEBUG, DEBUGGER) << "Shadowed local '" << other.name << "': using declaration with startOffset "
+                                 << other.startOffset << ", reg " << other.regNumber << " instead of startOffset "
+                                 << innermost->startOffset << ", reg " << innermost->regNumber << " at frame offset "
+                                 << frameOffset;
+            innermost = &other;
+        }
+    }
+    return innermost;
+}
 }  // namespace
 
 void DebugInfoCache::AddPandaFile(const panda_file::File &file, bool isUserPandafile)
@@ -381,6 +399,21 @@ static panda_file::Type::TypeId GetTypeIdBySignature(char signature)
     }
 }
 
+static panda_file::Type::TypeId GetTypeIdByKind(PtFrame::RegisterKind kind)
+{
+    switch (kind) {
+        case PtFrame::RegisterKind::PRIMITIVE:
+            return panda_file::Type::TypeId::U64;
+        case PtFrame::RegisterKind::REFERENCE:
+            return panda_file::Type::TypeId::REFERENCE;
+        case PtFrame::RegisterKind::TAGGED:
+            return panda_file::Type::TypeId::TAGGED;
+        default:
+            UNREACHABLE();
+            return panda_file::Type::TypeId::INVALID;
+    }
+}
+
 std::map<std::string, TypedValue> DebugInfoCache::GetLocals(const PtFrame &frame) const
 {
     std::map<std::string, TypedValue> result;
@@ -389,23 +422,10 @@ std::map<std::string, TypedValue> DebugInfoCache::GetLocals(const PtFrame &frame
                                   PtFrame::RegisterKind kind) {
         auto type = signature.empty() ? panda_file::Type::TypeId::INVALID : GetTypeIdBySignature(signature[0]);
         if (type == panda_file::Type::TypeId::INVALID) {
-            switch (kind) {
-                case PtFrame::RegisterKind::PRIMITIVE:
-                    type = panda_file::Type::TypeId::U64;
-                    break;
-                case PtFrame::RegisterKind::REFERENCE:
-                    type = panda_file::Type::TypeId::REFERENCE;
-                    break;
-                case PtFrame::RegisterKind::TAGGED:
-                    type = panda_file::Type::TypeId::TAGGED;
-                    break;
-                default:
-                    UNREACHABLE();
-                    break;
-            }
+            type = GetTypeIdByKind(kind);
         }
 
-        result.emplace(name, CreateTypedValueFromReg(reg, type));
+        result.insert_or_assign(name, CreateTypedValueFromReg(reg, type));
     };
 
     auto method = frame.GetMethod();
@@ -414,21 +434,37 @@ std::map<std::string, TypedValue> DebugInfoCache::GetLocals(const PtFrame &frame
     if (debugInfo == nullptr) {
         return result;
     }
-    auto &parameters = debugInfo->GetParameterInfo(methodId);
-    for (auto i = 0U; i < parameters.size(); i++) {
-        auto &parameter = parameters[i];
-        localHandler(parameter.name, parameter.signature, frame.GetArgument(i), frame.GetArgumentKind(i));
-    }
 
     auto &variables = debugInfo->GetLocalVariableTable(methodId);
     auto frameOffset = frame.GetBytecodeOffset();
     for (auto &variable : variables) {
-        if (variable.IsAccessibleAt(frameOffset)) {
-            localHandler(variable.name, variable.typeSignature,
-                         // We introduced a hack in DisasmBackedDebugInfoExtractor, assigning -1 to Accumulator
-                         variable.regNumber == -1 ? frame.GetAccumulator() : frame.GetVReg(variable.regNumber),
-                         variable.regNumber == -1 ? frame.GetAccumulatorKind() : frame.GetVRegKind(variable.regNumber));
+        if (!variable.IsAccessibleAt(frameOffset)) {
+            LOG(DEBUG, DEBUGGER) << "Skipping local '" << variable.name << "': scope [" << variable.startOffset << ", "
+                                 << variable.endOffset << ") does not cover frame offset " << frameOffset;
+            continue;
         }
+        if (result.find(variable.name) != result.end()) {
+            LOG(DEBUG, DEBUGGER) << "Skipping local '" << variable.name << "' with startOffset " << variable.startOffset
+                                 << ": shadowed, innermost declaration already recorded";
+            continue;
+        }
+
+        const auto *innermost = SelectInnermostVariable(variables, variable, frameOffset);
+        localHandler(innermost->name, innermost->typeSignature,
+                     // We introduced a hack in DisasmBackedDebugInfoExtractor, assigning -1 to Accumulator
+                     innermost->regNumber == -1 ? frame.GetAccumulator() : frame.GetVReg(innermost->regNumber),
+                     innermost->regNumber == -1 ? frame.GetAccumulatorKind()
+                                                : frame.GetVRegKind(innermost->regNumber));
+    }
+
+    auto &parameters = debugInfo->GetParameterInfo(methodId);
+    for (auto i = 0U; i < parameters.size(); i++) {
+        auto &parameter = parameters[i];
+        if (result.find(parameter.name) != result.end()) {
+            LOG(DEBUG, DEBUGGER) << "Skipping parameter '" << parameter.name << "': shadowed by local variable";
+            continue;
+        }
+        localHandler(parameter.name, parameter.signature, frame.GetArgument(i), frame.GetArgumentKind(i));
     }
 
     return result;
