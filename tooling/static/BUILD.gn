@@ -41,7 +41,6 @@ libarkinspector_sources = [
   "types/exception_details.cpp",
   "types/location.cpp",
   "types/object_preview.cpp",
-  "types/profile_result.cpp",
   "types/remote_object.cpp",
   "types/scope.cpp",
   "types/url_breakpoint_request.cpp",

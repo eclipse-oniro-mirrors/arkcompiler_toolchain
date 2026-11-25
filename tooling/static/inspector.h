@@ -43,7 +43,7 @@
 #include "types/evaluation_result.h"
 #include "types/numeric_id.h"
 #include "types/pause_on_exceptions_state.h"
-#include "types/profile_result.h"
+#include "runtime/tooling/inspector/types/profile_result.h"
 #include "types/property_descriptor.h"
 #include "types/remote_object.h"
 #include "hybrid/static_frame_provider.h"

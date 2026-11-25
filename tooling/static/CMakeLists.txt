@@ -38,7 +38,6 @@ set(ARKINSPECTOR_ROOTS
     types/debugger_call_function_on_request.cpp
     types/exception_details.cpp
     types/location.cpp
-    types/profile_result.cpp
     types/remote_object.cpp
     types/object_preview.cpp
     types/scope.cpp
