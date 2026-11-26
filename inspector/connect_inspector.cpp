@@ -33,8 +33,15 @@ static constexpr char OPEN_ARKUI_STATE_PROFILER[] = "ArkUIStateProfilerOpen";
 static constexpr char CLOSE_ARKUI_STATE_PROFILER[] = "ArkUIStateProfilerClose";
 static constexpr char START_RECORD_MESSAGE[] = "rsNodeStartRecord";
 static constexpr char STOP_RECORD_MESSAGE[] = "rsNodeStopRecord";
+static constexpr char CANGJIE_MESSAGE[] = "cangjie profiler";
 static constexpr char DECODE_DISCONNECT_MSG[] = "disconnect";
 std::function<void(bool)> g_setConnectCallBack;
+
+static void SendCallbackNotRegisteredMessage(const std::string& command, const char *callbackName)
+{
+    std::string message = command + " failed: " + callbackName + " callback is not registered";
+    g_inspector->connectServer_->SendMessage(message);
+}
 
 void* HandleDebugManager(void* const server)
 {
@@ -73,7 +80,10 @@ void OnConnectedMessage(const std::string& message)
 void OnInspectorRecordMessage(const std::string& message)
 {
     if (message.find(START_RECORD_MESSAGE, 0) != std::string::npos) {
-        if (g_inspector->startRecord_ != nullptr && !g_inspector->isRecording_) {
+        if (g_inspector->startRecord_ == nullptr) {
+            LOGE("OnInspectorRecordMessage, startRecord_ is nullptr");
+            SendCallbackNotRegisteredMessage(START_RECORD_MESSAGE, "startRecord");
+        } else if (!g_inspector->isRecording_) {
             LOGI("record start");
             g_inspector->startRecord_();
             g_inspector->isRecording_ = true;
@@ -81,7 +91,10 @@ void OnInspectorRecordMessage(const std::string& message)
     }
 
     if (message.find(STOP_RECORD_MESSAGE, 0) != std::string::npos) {
-        if (g_inspector->stopRecord_ != nullptr && g_inspector->isRecording_) {
+        if (g_inspector->stopRecord_ == nullptr) {
+            LOGE("OnInspectorRecordMessage, stopRecord_ is nullptr");
+            SendCallbackNotRegisteredMessage(STOP_RECORD_MESSAGE, "stopRecord");
+        } else if (g_inspector->isRecording_) {
             LOGI("record stop");
             g_inspector->stopRecord_();
             g_inspector->isRecording_ = false;
@@ -102,6 +115,7 @@ bool OnArkUIInspectorMessage(const std::string &message)
             g_inspector->arkUICallback_(message.c_str());
         } else {
             LOGE("OnArkUIInspectorMessage, arkUICallback_ is nullptr");
+            SendCallbackNotRegisteredMessage(domain, "ArkUI");
         }
         return true;
     } else if (domain == "WMS") {
@@ -110,6 +124,7 @@ bool OnArkUIInspectorMessage(const std::string &message)
             g_inspector->wMSCallback_(message.c_str());
         } else {
             LOGE("OnArkUIInspectorMessage, wMSCallback_ is nullptr");
+            SendCallbackNotRegisteredMessage(domain, "WMS");
         }
         return true;
     } else {
@@ -120,18 +135,75 @@ bool OnArkUIInspectorMessage(const std::string &message)
 
 bool OnCangjieInspectorMessage(const std::string &message)
 {
-    if (message.find("cangjie profiler") != std::string::npos) {
+    if (message.find(CANGJIE_MESSAGE, 0) != std::string::npos) {
         if (g_inspector->cangjieCallback_ != nullptr) {
             LOGI("OnCangjieInspectorMessage, cangjieCallback_ called");
             g_inspector->cangjieCallback_(message, SendMessage);
         } else {
             LOGE("OnCangjieInspectorMessage, cangjieCallback_ is nullptr");
+            SendCallbackNotRegisteredMessage(CANGJIE_MESSAGE, "Cangjie");
         }
         return true;
     } else {
         LOGW("OnCangjieInspectorMessage. unknown request");
     }
     return false;
+}
+
+static void HandleArkUIStateProfilerMessage(const std::string &message)
+{
+    if (message.find(OPEN_ARKUI_STATE_PROFILER, 0) != std::string::npos) {
+        if (g_inspector->setArkUIStateProfilerStatus_ != nullptr) {
+            LOGI("state profiler open");
+            g_inspector->setArkUIStateProfilerStatus_(true);
+        } else {
+            LOGE("OnMessage, setArkUIStateProfilerStatus_ is nullptr");
+            SendCallbackNotRegisteredMessage(OPEN_ARKUI_STATE_PROFILER,
+                "setArkUIStateProfilerStatus");
+        }
+    }
+    if (message.find(CLOSE_ARKUI_STATE_PROFILER, 0) != std::string::npos) {
+        if (g_inspector->setArkUIStateProfilerStatus_ != nullptr) {
+            LOGI("state profiler close");
+            g_inspector->setArkUIStateProfilerStatus_(false);
+        } else {
+            LOGE("OnMessage, setArkUIStateProfilerStatus_ is nullptr");
+            SendCallbackNotRegisteredMessage(CLOSE_ARKUI_STATE_PROFILER,
+                "setArkUIStateProfilerStatus");
+        }
+    }
+}
+
+static void HandleLayoutInfoMessage(const std::string &message)
+{
+    if (message.find(REQUEST_MESSAGE, 0) == std::string::npos) {
+        return;
+    }
+    if (g_inspector->createLayoutInfo_ != nullptr) {
+        LOGI("tree start");
+        g_inspector->createLayoutInfo_(g_inspector->instanceId_);
+    } else {
+        LOGE("OnMessage, createLayoutInfo_ is nullptr");
+        SendCallbackNotRegisteredMessage(REQUEST_MESSAGE, "createLayoutInfo");
+    }
+}
+
+static void HandleStopDebuggerMessage(const std::string &message)
+{
+    if (message.find(STOPDEBUGGER_MESSAGE, 0) == std::string::npos) {
+        return;
+    }
+    g_inspector->waitingForDebugger_ = true;
+    if (g_inspector->setDebugMode_ != nullptr) {
+        LOGI("stopDebugger start");
+        g_inspector->setDebugMode_();
+    } else {
+        LOGE("OnMessage, setDebugMode_ is nullptr");
+        SendCallbackNotRegisteredMessage(STOPDEBUGGER_MESSAGE, "setDebugMode");
+    }
+    if (g_setConnectCallBack != nullptr) {
+        g_setConnectCallBack(false);
+    }
 }
 
 void OnMessage(const std::string &message)
@@ -151,34 +223,9 @@ void OnMessage(const std::string &message)
         if (OnCangjieInspectorMessage(message)) {
             return;
         }
-        if (message.find(OPEN_ARKUI_STATE_PROFILER, 0) != std::string::npos) {
-            if (g_inspector->setArkUIStateProfilerStatus_ != nullptr) {
-                LOGI("state profiler open");
-                g_inspector->setArkUIStateProfilerStatus_(true);
-            }
-        }
-        if (message.find(CLOSE_ARKUI_STATE_PROFILER, 0) != std::string::npos) {
-            if (g_inspector->setArkUIStateProfilerStatus_ != nullptr) {
-                LOGI("state profiler close");
-                g_inspector->setArkUIStateProfilerStatus_(false);
-            }
-        }
-        if (message.find(REQUEST_MESSAGE, 0) != std::string::npos) {
-            if (g_inspector->createLayoutInfo_ != nullptr) {
-                LOGI("tree start");
-                g_inspector->createLayoutInfo_(g_inspector->instanceId_);
-            }
-        }
-        if (message.find(STOPDEBUGGER_MESSAGE, 0) != std::string::npos) {
-            g_inspector->waitingForDebugger_ = true;
-            if (g_inspector->setDebugMode_ != nullptr) {
-                LOGI("stopDebugger start");
-                g_inspector->setDebugMode_();
-            }
-            if (g_setConnectCallBack != nullptr) {
-                g_setConnectCallBack(false);
-            }
-        }
+        HandleArkUIStateProfilerMessage(message);
+        HandleLayoutInfoMessage(message);
+        HandleStopDebuggerMessage(message);
         OnInspectorRecordMessage(message);
     }
 }
