@@ -17,7 +17,7 @@
 
 #include "debugger/debug_info_cache.h"
 #include "debugger/object_repository.h"
-#include "types/scope.h"
+#include "hybrid/hybrid_frame_info.h"
 #include "libarkbase/utils/logger.h"
 
 namespace ark::tooling::inspector {
@@ -36,12 +36,23 @@ bool StaticFrameProvider::ExtractFrameInfo(const void *framePtr,
         return false;
     }
 
-    const PtFrame *ptFrame = static_cast<const PtFrame *>(framePtr);
+    auto *staticFrame = static_cast<const arkplatform::StaticFrameInfo *>(framePtr);
+    auto *method = static_cast<Method *>(staticFrame->methodPtr);
+    auto *frame = static_cast<Frame *>(staticFrame->framePtr);
 
+    if (method == nullptr || frame == nullptr) {
+        info.hasInfo = false;
+        return false;
+    }
+
+    // Construct PtDebugFrame from StaticFrameInfo to get full frame info (including locals)
+    PtDebugFrame ptFrame(method, frame);
+
+    // Get source location via DebugInfoCache
     std::string_view sourceFile;
     std::string_view methodName;
     int32_t lineNumber;
-    debugInfoCache_.GetSourceLocation(*ptFrame, sourceFile, methodName, lineNumber);
+    debugInfoCache_.GetSourceLocation(ptFrame, sourceFile, methodName, lineNumber);
 
     if (sourceFile.empty()) {
         info.hasInfo = false;
@@ -51,20 +62,23 @@ bool StaticFrameProvider::ExtractFrameInfo(const void *framePtr,
     // Fill basic information
     info.methodName = std::string(methodName);
     info.sourceFile = std::string(sourceFile);
-    info.lineNumber = lineNumber;
+    info.lineNumber = lineNumber - 1;
     info.columnNumber = 0;
     info.isStaticFrame = true;
     info.hasInfo = true;
 
+    // Create scope chain with LOCAL and GLOBAL scopes
     ObjectRepository objectRepository;
     std::optional<RemoteObject> objThis;
-    auto frameObject = objectRepository.CreateFrameObject(*ptFrame, debugInfoCache_.GetLocals(*ptFrame), objThis);
-    auto globalObject = objectRepository.CreateGlobalObject();
+    auto frameObject = objectRepository.CreateFrameObject(ptFrame, debugInfoCache_.GetLocals(ptFrame), objThis);
 
+    // LOCAL scope
     panda::tooling::hybrid_step::UnifiedScope localScope;
     localScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::LOCAL;
     localScope.object = ConvertToUnifiedRemoteObject(frameObject);
 
+    // GLOBAL scope
+    auto globalObject = objectRepository.CreateGlobalObject();
     panda::tooling::hybrid_step::UnifiedScope globalScope;
     globalScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::GLOBAL;
     globalScope.object = ConvertToUnifiedRemoteObject(globalObject);
@@ -72,6 +86,7 @@ bool StaticFrameProvider::ExtractFrameInfo(const void *framePtr,
     info.scopeChain.push_back(std::move(localScope));
     info.scopeChain.push_back(std::move(globalScope));
 
+    // Extract this object
     if (objThis.has_value()) {
         info.thisObject = ConvertToUnifiedRemoteObject(objThis.value());
     }
@@ -89,6 +104,7 @@ panda::tooling::hybrid_step::UnifiedRemoteObject StaticFrameProvider::ConvertToU
 {
     auto objType = staticObj.GetType();
     panda::tooling::hybrid_step::UnifiedRemoteObject unifiedObj;
+    // Convert based on static RemoteObject type
     if (objType == RemoteObjectType("undefined")) {
         unifiedObj.type = panda::tooling::hybrid_step::UnifiedRemoteObject::Type::UNDEFINED;
     } else if (objType == RemoteObjectType("object", "null")) {
@@ -114,4 +130,4 @@ panda::tooling::hybrid_step::UnifiedRemoteObject StaticFrameProvider::ConvertToU
     return unifiedObj;
 }
 
-}  // namespace ark::tooling::inspector
+} // namespace ark::tooling::inspector

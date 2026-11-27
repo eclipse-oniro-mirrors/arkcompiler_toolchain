@@ -49,7 +49,7 @@ public:
                             std::string_view entryPoint = "func_main_0");
     bool NotifyScriptParsedBySendable(JSHandle<Method> method);
     bool NotifySingleStep(const JSPtLocation &location);
-    void NotifyPaused(std::optional<JSPtLocation> location, PauseReason reason);
+    bool NotifyPaused(std::optional<JSPtLocation> location, PauseReason reason);
     bool NotifyNativeOut();
     void NotifyHandleProtocolCommand();
     void NotifyNativeCalling(const void *nativeAddress);
@@ -59,7 +59,7 @@ public:
     // Debugger helper functions
     bool CheckScriptParsed(const std::string &fileName);
     bool MatchUrlAndFileName(const std::string &url, const std::string &fileName);
-    void GeneratePausedInfo(PauseReason reason,
+    bool GeneratePausedInfo(PauseReason reason,
                            std::vector<std::string> &hitBreakpoints,
                            const Local<JSValueRef> &exception);
     
@@ -168,10 +168,6 @@ public:
     bool GenerateCallFrames(std::vector<std::unique_ptr<CallFrame>> *callFrames, bool getScope);
     bool GenerateCallFrame(CallFrame *callFrame, const FrameHandler *frameHandler, CallFrameId frameId, bool getScope);
     bool GenerateHybridFrames(std::vector<std::unique_ptr<CallFrame>> *callFrames);
-    void ProcessStaticFrame(const void *frame, CallFrameId &callFrameId,
-                            std::vector<std::unique_ptr<CallFrame>> *callFrames);
-    void ProcessDynamicFrame(const void *frame, CallFrameId &callFrameId,
-                             std::vector<std::unique_ptr<CallFrame>> *callFrames);
 
     class DispatcherImpl final : public DispatcherBase {
     public:

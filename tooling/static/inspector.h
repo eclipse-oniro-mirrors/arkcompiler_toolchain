@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -169,7 +170,6 @@ private:
     void DebuggerEnable();
     void SourceNameInsert(const panda_file::DebugInfoExtractor *extractor, std::string_view scriptIdentity);
     void PauseOtherThreads(PtThread thread);
-    size_t GetFrameCount(PtThread thread);
     bool NeedSkippedForSingleStep(Method *method);
 
 private:

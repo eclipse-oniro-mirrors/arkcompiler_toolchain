@@ -22,88 +22,95 @@
 #include "ecmascript/method.h"
 #include "common/log_wrapper.h"
 
-#include <unordered_map>
-
 namespace panda::ecmascript::tooling {
 
 using panda::tooling::hybrid_step::UnifiedFrameInfo;
-using panda::tooling::hybrid_step::UnifiedScope;
 
-UnifiedScope::Type DynamicFrameProvider::ConvertScopeType(const std::string &typeStr)
-{
-    static const std::unordered_map<std::string, UnifiedScope::Type> typeMap = {
-        {"global",  UnifiedScope::Type::GLOBAL},
-        {"local",   UnifiedScope::Type::LOCAL},
-        {"closure", UnifiedScope::Type::CLOSURE},
-        {"with",    UnifiedScope::Type::WITH},
-        {"catch",   UnifiedScope::Type::CATCH},
-        {"block",   UnifiedScope::Type::BLOCK},
-        {"module",  UnifiedScope::Type::MODULE},
-    };
-    auto it = typeMap.find(typeStr);
-    return (it != typeMap.end()) ? it->second : UnifiedScope::Type::LOCAL;
-}
-
-bool DynamicFrameProvider::ExtractBasicInfo(const void *framePtr, UnifiedFrameInfo &info, CallFrame &callFrame)
+bool DynamicFrameProvider::ExtractFrameInfo(const void *framePtr,
+                                            panda::tooling::hybrid_step::UnifiedFrameInfo &info)
 {
     if (framePtr == nullptr) {
         LOG_DEBUGGER(ERROR) << "DynamicFrameProvider: invalid input (null framePtr)";
-        return false;
-    }
-    const FrameHandler *frameHandler = static_cast<const FrameHandler *>(framePtr);
-    if (!frameHandler->HasFrame()) {
-        LOG_DEBUGGER(ERROR) << "DynamicFrameProvider: frame has no frame";
-        return false;
-    }
-    CallFrameId callFrameId = 0;
-    if (!debugger_->GenerateCallFrame(&callFrame, frameHandler, callFrameId, true)) {
-        LOG_DEBUGGER(ERROR) << "DynamicFrameProvider: failed to generate call frame";
-        return false;
-    }
-    info.methodName = callFrame.GetFunctionName();
-    info.sourceFile = callFrame.GetUrl();
-    if (callFrame.GetLocation() != nullptr) {
-        info.lineNumber = callFrame.GetLocation()->GetLine();
-        info.columnNumber = callFrame.GetLocation()->GetColumn();
-    }
-    return true;
-}
-
-void DynamicFrameProvider::ExtractScopeChain(const CallFrame &callFrame, UnifiedFrameInfo &info)
-{
-    const auto *dynamicScopes = callFrame.GetScopeChain();
-    if (dynamicScopes == nullptr) {
-        return;
-    }
-    info.scopeChain.reserve(dynamicScopes->size());
-    for (const auto &dynamicScope : *dynamicScopes) {
-        UnifiedScope unifiedScope;
-        unifiedScope.type = ConvertScopeType(dynamicScope->GetType());
-        if (dynamicScope->HasName()) {
-            unifiedScope.name = dynamicScope->GetName();
-        }
-        const RemoteObject *dynamicObj = dynamicScope->GetObject();
-        if (dynamicObj != nullptr) {
-            unifiedScope.object = ConvertToUnifiedRemoteObject(*dynamicObj);
-        }
-        info.scopeChain.push_back(std::move(unifiedScope));
-    }
-}
-
-bool DynamicFrameProvider::ExtractFrameInfo(const void *framePtr, UnifiedFrameInfo &info)
-{
-    CallFrame callFrame;
-    if (!ExtractBasicInfo(framePtr, info, callFrame)) {
         info.hasInfo = false;
         return false;
     }
 
-    ExtractScopeChain(callFrame, info);
+    // Convert void* to FrameHandler*
+    const FrameHandler *frameHandler = static_cast<const FrameHandler *>(framePtr);
 
+    if (!frameHandler->HasFrame()) {
+        LOG_DEBUGGER(ERROR) << "DynamicFrameProvider: frame has no frame";
+        info.hasInfo = false;
+        return false;
+    }
+
+    // Use DebuggerImpl::GenerateCallFrame to get complete frame information (with scope chain)
+    CallFrame callFrame;
+    CallFrameId callFrameId = 0;  // Dummy ID, we just need the info
+    if (!debugger_->GenerateCallFrame(&callFrame, frameHandler, callFrameId, true)) {
+        LOG_DEBUGGER(ERROR) << "DynamicFrameProvider: failed to generate call frame";
+        info.hasInfo = false;
+        return false;
+    }
+
+    // Extract basic information from CallFrame
+    info.methodName = callFrame.GetFunctionName();
+    info.sourceFile = callFrame.GetUrl();
+
+    if (callFrame.GetLocation() != nullptr) {
+        info.lineNumber = callFrame.GetLocation()->GetLine();
+        info.columnNumber = callFrame.GetLocation()->GetColumn();
+    }
+
+    // ===== Extract scope chain =====
+    const std::vector<std::unique_ptr<Scope>> *dynamicScopes = callFrame.GetScopeChain();
+    if (dynamicScopes != nullptr) {
+        info.scopeChain.reserve(dynamicScopes->size());
+        for (const auto &dynamicScope : *dynamicScopes) {
+            panda::tooling::hybrid_step::UnifiedScope unifiedScope;
+
+            // Convert scope type
+            std::string scopeTypeStr = dynamicScope->GetType();
+            if (scopeTypeStr == "global") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::GLOBAL;
+            } else if (scopeTypeStr == "local") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::LOCAL;
+            } else if (scopeTypeStr == "closure") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::CLOSURE;
+            } else if (scopeTypeStr == "with") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::WITH;
+            } else if (scopeTypeStr == "catch") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::CATCH;
+            } else if (scopeTypeStr == "block") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::BLOCK;
+            } else if (scopeTypeStr == "module") {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::MODULE;
+            } else {
+                unifiedScope.type = panda::tooling::hybrid_step::UnifiedScope::Type::LOCAL;
+            }
+
+            // Convert scope name (if present)
+            if (dynamicScope->HasName()) {
+                unifiedScope.name = dynamicScope->GetName();
+            }
+
+            // Convert scope object
+            const RemoteObject *dynamicObj = dynamicScope->GetObject();
+            if (dynamicObj != nullptr) {
+                unifiedScope.object = ConvertToUnifiedRemoteObject(*dynamicObj);
+            }
+
+            info.scopeChain.push_back(std::move(unifiedScope));
+        }
+    }
+
+    // Extract this object
     const RemoteObject *dynamicThis = callFrame.GetThis();
     if (dynamicThis != nullptr) {
         info.thisObject = ConvertToUnifiedRemoteObject(*dynamicThis);
     }
+
+    // Extract return value (if present)
     if (callFrame.HasReturnValue()) {
         const RemoteObject *dynamicRet = callFrame.GetReturnValue();
         if (dynamicRet != nullptr) {
@@ -128,6 +135,7 @@ panda::tooling::hybrid_step::UnifiedRemoteObject DynamicFrameProvider::ConvertTo
 {
     panda::tooling::hybrid_step::UnifiedRemoteObject unifiedObj;
 
+    // Convert type
     std::string typeStr = dynamicObj.GetType();
     if (typeStr == RemoteObject::TypeName::Undefined) {
         unifiedObj.type = panda::tooling::hybrid_step::UnifiedRemoteObject::Type::UNDEFINED;
@@ -147,12 +155,12 @@ panda::tooling::hybrid_step::UnifiedRemoteObject DynamicFrameProvider::ConvertTo
         unifiedObj.type = panda::tooling::hybrid_step::UnifiedRemoteObject::Type::OBJECT;
     }
 
+    // Copy class name
     if (dynamicObj.HasClassName()) {
         unifiedObj.className = dynamicObj.GetClassName();
     }
-    if (dynamicObj.HasObjectId()) {
-        unifiedObj.objectId = dynamicObj.GetObjectId();
-    }
+
+    // Copy description (if present)
     if (dynamicObj.HasDescription()) {
         unifiedObj.description = dynamicObj.GetDescription();
     }

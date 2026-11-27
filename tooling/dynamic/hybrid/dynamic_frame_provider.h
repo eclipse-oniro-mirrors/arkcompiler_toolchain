@@ -43,14 +43,13 @@ public:
     bool ExtractFrameInfo(const void *framePtr, panda::tooling::hybrid_step::UnifiedFrameInfo &info) override;
 
 private:
-    bool ExtractBasicInfo(const void *framePtr, panda::tooling::hybrid_step::UnifiedFrameInfo &info,
-                          CallFrame &callFrame);
-    void ExtractScopeChain(const CallFrame &callFrame, panda::tooling::hybrid_step::UnifiedFrameInfo &info);
-    static panda::tooling::hybrid_step::UnifiedScope::Type ConvertScopeType(const std::string &typeStr);
+    /**
+     * @brief Convert dynamic debugger's RemoteObject to UnifiedRemoteObject
+     */
     static panda::tooling::hybrid_step::UnifiedRemoteObject ConvertToUnifiedRemoteObject(
         const RemoteObject &dynamicObj);
 
-    DebuggerImpl* debugger_;
+    DebuggerImpl* debugger_;  // Non-owning pointer
 };
 
 } // namespace panda::ecmascript::tooling

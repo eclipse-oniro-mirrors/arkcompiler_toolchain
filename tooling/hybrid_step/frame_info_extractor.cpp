@@ -28,8 +28,10 @@ void FrameInfoExtractor::RegisterProvider(
 {
     std::lock_guard<std::shared_mutex> lock(mutex_);
     if (isStaticFrame) {
+        // Static debugger: only one provider
         staticProvider_ = std::move(provider);
     } else {
+        // Dynamic debugger: multiple providers, keyed by vm
         dynamicProviders_[vm] = std::move(provider);
     }
 }
@@ -47,18 +49,22 @@ bool FrameInfoExtractor::ExtractFrameInfo(
     info.isStaticFrame = isStaticFrame;
 
     if (isStaticFrame) {
+        // Static frames: use static provider (ignore vm parameter)
         if (staticProvider_ != nullptr) {
             return staticProvider_->ExtractFrameInfo(framePtr, info);
         }
         info.hasInfo = false;
         return false;
+    } else {
+        // Dynamic frames: use specific vm's provider
+        auto it = dynamicProviders_.find(vm);
+        if (it != dynamicProviders_.end() && it->second != nullptr) {
+            return it->second->ExtractFrameInfo(framePtr, info);
+        }
+
+        info.hasInfo = false;
+        return false;
     }
-    auto it = dynamicProviders_.find(vm);
-    if (it != dynamicProviders_.end() && it->second != nullptr) {
-        return it->second->ExtractFrameInfo(framePtr, info);
-    }
-    info.hasInfo = false;
-    return false;
 }
 
 bool FrameInfoExtractor::ExtractStaticFrameInfo(const void *framePtr, UnifiedFrameInfo &info)
