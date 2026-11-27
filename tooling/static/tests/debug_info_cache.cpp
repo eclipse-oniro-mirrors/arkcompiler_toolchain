@@ -24,6 +24,7 @@
 
 #include "assembly-emitter.h"
 #include "assembly-parser.h"
+#include "mangling.h"
 #include "include/runtime.h"
 #include "include/runtime_options.h"
 #include "include/thread_scopes.h"
@@ -74,9 +75,42 @@ static constexpr const char *g_sameSecondSource = R"(
     }
 )";
 
-static constexpr size_t PANDA_FILES_COUNT = 4U;
+// Local variable debug info is added programmatically in AddShadowLocals:
+// ShadowFoo.foo: "x" in v0 [bytecode offset 0, 9) and shadowing "x" in v1 [2, 9);
+// ShadowBar.bar: local "a0" in v0 [2, 5) shadowing the u64 parameter "a0"
+static constexpr const char *g_shadowSource = R"(
+    .record ShadowFoo {}
+
+    .function i32 ShadowFoo.foo() {
+        mov v0, v1         # offset 0, 1
+        movi v0, 4         # offset 2, 3
+        ldai 222           # offset 4, 5, 6
+        movi v1, 5         # offset 7, 8
+        return             # offset 9
+    }
+
+    .record ShadowBar {}
+
+    .function i32 ShadowBar.bar(u64 a0) {
+        movi v0, 7         # offset 0, 1
+        ldai 222           # offset 2, 3, 4
+        return             # offset 5
+    }
+)";
+
+static constexpr size_t PANDA_FILES_COUNT = 5U;
 static constexpr uint32_t SAME_FIRST_START_LINE = 20U;
 static constexpr uint32_t SAME_SECOND_START_LINE = 30U;
+static constexpr uint32_t SHADOW_START_LINE = 40U;
+static constexpr uint64_t OUTER_X_VALUE = 100U;
+static constexpr uint64_t INNER_X_VALUE = 200U;
+static constexpr uint64_t ARGUMENT_VALUE = 999U;
+static constexpr uint64_t LOCAL_A0_VALUE = 42U;
+// the outer "x" spans instructions [0, 4), the shadowing "x" spans [1, 4)
+static constexpr uint32_t OUTER_X_SCOPE_LENGTH = 4U;
+static constexpr uint32_t INNER_X_SCOPE_LENGTH = 3U;
+// Bytecode offset inside the shadowing scope of both ShadowFoo.foo and ShadowBar.bar
+static constexpr uint32_t SHADOWED_SCOPE_OFFSET = 3U;
 
 class DebugInfoCacheTest : public testing::Test {
 protected:
@@ -109,6 +143,45 @@ protected:
         }
     }
 
+    static void AddLocalVariable(pandasm::Function &function, const char *name, int32_t reg, uint32_t start,
+                                 uint32_t length)
+    {
+        pandasm::debuginfo::LocalVariable variable;
+        variable.name = name;
+        variable.signature = "Q";
+        variable.reg = reg;
+        variable.start = start;
+        variable.length = length;
+        function.localVariableDebug.push_back(variable);
+    }
+
+    static void AddShadowLocals(pandasm::Program &program)
+    {
+        auto &fooFunction =
+            program.functionStaticTable.at(pandasm::GetFunctionSignatureFromName("ShadowFoo.foo", {}));
+        AddLocalVariable(fooFunction, "x", 0, 0, OUTER_X_SCOPE_LENGTH);
+        AddLocalVariable(fooFunction, "x", 1, 1, INNER_X_SCOPE_LENGTH);
+
+        std::vector<pandasm::Function::Parameter> barParams;
+        barParams.emplace_back(pandasm::Type("u64", 0), panda_file::SourceLang::PANDA_ASSEMBLY);
+        auto &barFunction =
+            program.functionStaticTable.at(pandasm::GetFunctionSignatureFromName("ShadowBar.bar", barParams));
+        AddLocalVariable(barFunction, "a0", 0, 1, 1);
+    }
+
+    static void LinkClassMethod(ClassLinker *classLinker, const char *className, Method **method)
+    {
+        PandaString descriptorHolder;
+        const auto *descriptor = ClassHelper::GetDescriptor(utf::CStringAsMutf8(className), &descriptorHolder);
+        auto *extension = classLinker->GetExtension(panda_file::SourceLang::PANDA_ASSEMBLY);
+        Class *klass = extension->GetClass(descriptor, true, extension->GetBootContext());
+        ASSERT_NE(klass, nullptr);
+
+        auto methods = klass->GetMethods();
+        ASSERT_EQ(methods.size(), 1U);
+        *method = &methods[0];
+    }
+
     static void LinkPandaFiles(std::array<std::unique_ptr<const panda_file::File>, PANDA_FILES_COUNT> &pandaFiles)
     {
         RuntimeOptions options;
@@ -120,20 +193,13 @@ protected:
         ScopedManagedCodeThread scopedThread(thread_);
         ClassLinker *classLinker = Runtime::GetCurrent()->GetClassLinker();
         classLinker->AddPandaFile(std::move(pandaFiles[0]));
-
-        PandaString descriptorHolder;
-        const auto *descriptor = ClassHelper::GetDescriptor(utf::CStringAsMutf8("Test"), &descriptorHolder);
-        auto *extension = classLinker->GetExtension(panda_file::SourceLang::PANDA_ASSEMBLY);
-        Class *klass = extension->GetClass(descriptor, true, extension->GetBootContext());
-        ASSERT_NE(klass, nullptr);
-
-        auto methods = klass->GetMethods();
-        ASSERT_EQ(methods.size(), 1U);
-        methodFoo = &methods[0];
+        LinkClassMethod(classLinker, "Test", &methodFoo);
 
         for (size_t i = 1; i < pandaFiles.size(); ++i) {
             classLinker->AddPandaFile(std::move(pandaFiles[i]));
         }
+        LinkClassMethod(classLinker, "ShadowFoo", &methodShadowFoo);
+        LinkClassMethod(classLinker, "ShadowBar", &methodShadowBar);
     }
 
     static void SetUpTestSuite()
@@ -160,9 +226,16 @@ protected:
         auto sameSecondPandaFile = EmitPandaFile(*sameSecondProgram, SAME_SECOND_ASM_FILE_NAME);
         ASSERT_NE(sameSecondPandaFile, nullptr);
 
+        auto shadowProgram = ParseProgram(g_shadowSource, SHADOW_SOURCE_FILE_NAME);
+        ASSERT_TRUE(shadowProgram.has_value());
+        SetSourceCodeAndLineNumbers(*shadowProgram, g_shadowSource, SHADOW_START_LINE);
+        AddShadowLocals(*shadowProgram);
+        auto shadowPandaFile = EmitPandaFile(*shadowProgram, SHADOW_ASM_FILE_NAME);
+        ASSERT_NE(shadowPandaFile, nullptr);
+
         std::array<std::unique_ptr<const panda_file::File>, PANDA_FILES_COUNT> pandaFiles = {
             std::move(pandaFile), std::move(secondPandaFile), std::move(sameFirstPandaFile),
-            std::move(sameSecondPandaFile)};
+            std::move(sameSecondPandaFile), std::move(shadowPandaFile)};
         for (auto &file : pandaFiles) {
             ASSERT_NE(file, nullptr);
             cache.AddPandaFile(*file, true);
@@ -180,16 +253,24 @@ protected:
     static constexpr const char *SAME_SOURCE_FILE_NAME = "same-source.ets";
     static constexpr const char *SAME_FIRST_ASM_FILE_NAME = "same-source-first.abc";
     static constexpr const char *SAME_SECOND_ASM_FILE_NAME = "same-source-second.abc";
+    static constexpr const char *SHADOW_ASM_FILE_NAME = "shadow-source.abc";
+    // Non-empty source file name routes the shadow methods through the real debug-info extractor:
+    // disassembly-derived line numbers are text positions and would collide with Test.foo's lines
+    static constexpr const char *SHADOW_SOURCE_FILE_NAME = "shadow-source.ets";
     // This test intentionally sets empty source file name to ensure that disassembly is used for debug info
     static constexpr const char *SOURCE_FILE_NAME = "";
     static DebugInfoCache cache;
     static ManagedThread *thread_;
     static Method *methodFoo;
+    static Method *methodShadowFoo;
+    static Method *methodShadowBar;
 };
 
 DebugInfoCache DebugInfoCacheTest::cache {};
 ManagedThread *DebugInfoCacheTest::thread_ = nullptr;
 Method *DebugInfoCacheTest::methodFoo = nullptr;
+Method *DebugInfoCacheTest::methodShadowFoo = nullptr;
+Method *DebugInfoCacheTest::methodShadowBar = nullptr;
 
 TEST_F(DebugInfoCacheTest, GetCurrentLineLocations)
 {
@@ -277,6 +358,45 @@ TEST_F(DebugInfoCacheTest, GetLocalsWithTaggedSpecialValues)
     ASSERT_TRUE(mapLocals.find("v1") != mapLocals.end());
     EXPECT_TRUE(mapLocals.at("v1").IsTagged());
     EXPECT_TRUE(mapLocals.at("v1").GetAsTagged().IsNull());
+}
+
+TEST_F(DebugInfoCacheTest, GetLocalsShadowedVariableUsesInnermostScope)
+{
+    auto fr0 = TestFrame(methodShadowFoo, 1U);
+    fr0.SetVReg(0, OUTER_X_VALUE);
+    fr0.SetVRegKind(0, PtFrame::RegisterKind::PRIMITIVE);
+    fr0.SetVReg(1, INNER_X_VALUE);
+    fr0.SetVRegKind(1, PtFrame::RegisterKind::PRIMITIVE);
+
+    // Only the outer "x" [0, 9) is accessible at offset 1
+    auto mapLocals = cache.GetLocals(fr0);
+    ASSERT_TRUE(mapLocals.find("x") != mapLocals.end());
+    ASSERT_EQ(mapLocals.at("x").GetAsU64(), OUTER_X_VALUE);
+
+    // Both "x" scopes [0, 9) and [2, 9) are accessible at SHADOWED_SCOPE_OFFSET, the inner one shadows
+    // the outer
+    fr0.SetBytecodeOffset(SHADOWED_SCOPE_OFFSET);
+    mapLocals = cache.GetLocals(fr0);
+    ASSERT_EQ(mapLocals.at("x").GetAsU64(), INNER_X_VALUE);
+}
+
+TEST_F(DebugInfoCacheTest, GetLocalsLocalShadowsParameter)
+{
+    auto fr0 = TestFrame(methodShadowBar, 1U);
+    fr0.SetArgument(0, ARGUMENT_VALUE);
+    fr0.SetArgumentKind(0, PtFrame::RegisterKind::PRIMITIVE);
+    fr0.SetVReg(0, LOCAL_A0_VALUE);
+    fr0.SetVRegKind(0, PtFrame::RegisterKind::PRIMITIVE);
+
+    // The local "a0" [2, 5) is not accessible at offset 1, the parameter is visible
+    auto mapLocals = cache.GetLocals(fr0);
+    ASSERT_TRUE(mapLocals.find("a0") != mapLocals.end());
+    ASSERT_EQ(mapLocals.at("a0").GetAsU64(), ARGUMENT_VALUE);
+
+    // The local "a0" [2, 5) is accessible at SHADOWED_SCOPE_OFFSET and shadows the parameter
+    fr0.SetBytecodeOffset(SHADOWED_SCOPE_OFFSET);
+    mapLocals = cache.GetLocals(fr0);
+    ASSERT_EQ(mapLocals.at("a0").GetAsU64(), LOCAL_A0_VALUE);
 }
 
 TEST_F(DebugInfoCacheTest, GetSourceLocation)
