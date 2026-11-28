@@ -1089,6 +1089,25 @@ void InspectorServer::OnCallProfilerStop(std::function<Expected<Profile, std::st
     });
 }
 
+void InspectorServer::OnCallDumpHeapSnapshot(std::function<Expected<bool, std::string>(PtThread)> &&handler)
+{
+    // clang-format off
+    server_.OnCall("DumpHeapSnapshot.start",
+        [this, handler = std::move(handler)](auto &sessionId, auto &) -> Server::MethodResponse {
+            auto thread = sessionManager_.GetThreadBySessionId(sessionId);
+            auto optResult = handler(thread);
+            if (!optResult) {
+                std::stringstream ss;
+                ss << "DumpHeapSnapshot failed: " << optResult.Error();
+                auto msg = ss.str();
+                LOG(DEBUG, DEBUGGER) << msg;
+                return Unexpected(JRPCError(std::move(msg), ErrorCode::INTERNAL_ERROR));
+            }
+            return std::unique_ptr<JsonSerializable>();
+        });
+    // clang-format on
+}
+
 void InspectorServer::OnCallTargetAttachToTarget()
 {
     class Response : public JsonSerializable {

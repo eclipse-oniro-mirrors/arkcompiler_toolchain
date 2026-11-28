@@ -63,13 +63,15 @@ bool ConditionalBreakpoint::IsConditionTrue(ObjectHeader *object, bool &isCondit
     if (object == nullptr) {
         return false;
     }
-
-    auto extension = ManagedThread::GetCurrent()->GetLanguageContext().CreatePtLangExt();
+    auto *thread = ManagedThread::GetCurrent();
+    if (thread == nullptr) {
+        return false;
+    }
+    auto extension = thread->GetLanguageContext().CreatePtLangExt();
     // Strings never stop
     if (extension->GetAsString(object)) {
         return false;
     }
-
     // BigInts never stop
     if (extension->GetAsBigIntString(object)) {
         return false;
@@ -102,12 +104,7 @@ bool ConditionalBreakpoint::ShouldStopAt(const PtLocation &location, EvaluationE
     }
     auto &[result, exception, excMessage] = evalRes.Value();
     if (exception != nullptr) {
-        if (excMessage.empty()) {
-            LOG(WARNING, DEBUGGER) << "Breakpoint #" << GetId() << " condition evaluated with an exception";
-        } else {
-            LOG(WARNING, DEBUGGER) << "Breakpoint #" << GetId()
-                                   << " condition evaluated with an exception: " << excMessage;
-        }
+        LOG(WARNING, DEBUGGER) << "Breakpoint #" << GetId() << " condition evaluated with an exception";
         return false;
     }
     bool shouldStop = IsConditionTrue(result, isConditionValid_);

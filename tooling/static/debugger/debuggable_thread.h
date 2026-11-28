@@ -111,7 +111,7 @@ public:
     bool OnMethodEntry();
 
     // Notification that a next step will be performed. Pauses the thread if necessary
-    void OnSingleStep(const PtLocation &location);
+    void OnSingleStep(const PtLocation &location, const char *sourceFile);
 
     // Notification that a call to console was performed. Returns its arguments presented as remote objects
     std::vector<RemoteObject> OnConsoleCall(const PandaVector<TypedValue> &arguments);

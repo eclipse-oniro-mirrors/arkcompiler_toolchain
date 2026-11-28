@@ -43,9 +43,6 @@ void ThreadState::Reset()
 
 void ThreadState::BreakOnStart()
 {
-    if (!paused_) {
-        stepKind_ = StepKind::BREAK_ON_START;
-    }
     breakOnStart_ = true;
 }
 
@@ -227,6 +224,11 @@ bool ThreadState::OnMethodEntry()
     }
 }
 
+bool ThreadState::IsUserSourceFile(std::string_view file)
+{
+    return file.find(".ets") != std::string_view::npos;
+}
+
 void ThreadState::UpdateLineNumber(int32_t lineNumber)
 {
     // SKIP_LINE_NUMBER (cctor) nerver update
@@ -285,7 +287,7 @@ bool ThreadState::HandleBreakpointHit(const PtLocation &location)
     return true;
 }
 
-void ThreadState::HandleStep(const PtLocation &location)
+void ThreadState::HandleStep(const PtLocation &location, const char *sourceFile)
 {
     pausedByBreakOnStart_ = false;
     int32_t lineNumber = location.GetLineNumber();
@@ -308,7 +310,7 @@ void ThreadState::HandleStep(const PtLocation &location)
                 paused_ = false;
                 break;
             }
-            paused_ = stepLocations_.find(location) == stepLocations_.end();
+            paused_ = (stepLocations_.find(location) == stepLocations_.end()) && IsUserSourceFile(sourceFile);
             UpdateLineNumber(lineNumber);
             break;
         case StepKind::STEP_OUT:
@@ -323,7 +325,7 @@ void ThreadState::HandleStep(const PtLocation &location)
     }
 }
 
-void ThreadState::OnSingleStep(const PtLocation &location)
+void ThreadState::OnSingleStep(const PtLocation &location, const char *sourceFile)
 {
     ASSERT(!paused_);
     if (breakOnStart_ && HandleBreakOnStart(location)) {
@@ -338,7 +340,7 @@ void ThreadState::OnSingleStep(const PtLocation &location)
         RecordPausedLocation(location);
         return;
     }
-    HandleStep(location);
+    HandleStep(location, sourceFile);
     if (paused_) {
         RecordPausedLocation(location);
     }

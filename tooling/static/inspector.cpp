@@ -39,8 +39,13 @@
 #include "tooling/sampler/samples_record.h"
 #include "tooling/inspector/debugger_arkapi.h"
 #include "types/remote_object.h"
-#include "types/remote_object_type.h"
 #include "types/scope.h"
+#include "plugins/ets/hprof/heap_profiler.h"
+#include "plugins/ets/runtime/ani/ani.h"
+#include "plugins/ets/runtime/ets_vm.h"
+#if defined(ENABLE_DUMP_IN_FAULTLOG)
+#include "faultloggerd_client.h"
+#endif
 
 using namespace std::placeholders;  // NOLINT(google-build-using-namespace)
 
@@ -327,7 +332,7 @@ void Inspector::SingleStep(PtThread thread, Method *method, const PtLocation &lo
         auto lineNumberOpt = debugInfoCache_.GetLocationLineNumber(method, location);
         PtLocation locationWithLineNumber(location.GetPandaFile(), location.GetMethodId(),
                                           location.GetBytecodeOffset(), lineNumberOpt.value_or(SKIP_LINE_NUMBER));
-        debuggableThread->OnSingleStep(locationWithLineNumber);
+        debuggableThread->OnSingleStep(locationWithLineNumber, sourceFile);
     }
 }
 
@@ -1071,6 +1076,27 @@ Expected<Profile, std::string> Inspector::ProfilerStop()
     return Profile(std::move(profileInfoPtr));
 }
 
+Expected<bool, std::string> Inspector::DumpHeapSnapshot([[maybe_unused]] PtThread thread)
+{
+#if defined(ENABLE_DUMP_IN_FAULTLOG)
+    if (thread.GetManagedThread()->GetVM()->GetLanguageContext().GetLanguage() != SourceLanguage::ETS) {
+        return Unexpected(std::string("DumpHeapSnapshot: current source language is not ETS"));
+    }
+    auto *vm = static_cast<ets::PandaEtsVM *>(thread.GetManagedThread()->GetVM());
+    ani_env *env {nullptr};
+    vm->AttachCurrentThread(nullptr, ANI_VERSION_1, &env);
+    ark::ets::hprof::DumpSnapShotOption option;
+    int32_t fd = RequestFileDescriptor(static_cast<int32_t>(FaultLoggerType::JS_HEAP_SNAPSHOT));
+    bool result = ark::ets::hprof::HeapProfiler::DumpHeapSnapshot(option, fd);
+    if (!result) {
+        return Unexpected(std::string("DumpHeapSnapshot failed"));
+    }
+    return true;
+#else
+    return Unexpected(std::string("DumpHeapSnapshot unsupported"));
+#endif
+}
+
 void Inspector::DebuggerEnable()
 {
     os::memory::WriteLockHolder lock(debuggerEventsLock_);
@@ -1125,6 +1151,7 @@ void Inspector::RegisterMethodHandlers()
     inspectorServer_.OnCallProfilerSetSamplingInterval(std::bind(&Inspector::ProfilerSetSamplingInterval, this, _1));
     inspectorServer_.OnCallProfilerStart(std::bind(&Inspector::ProfilerStart, this));
     inspectorServer_.OnCallProfilerStop(std::bind(&Inspector::ProfilerStop, this));
+    inspectorServer_.OnCallDumpHeapSnapshot(std::bind(&Inspector::DumpHeapSnapshot, this, _1));
     // NOLINTEND(modernize-avoid-bind)
 }
 

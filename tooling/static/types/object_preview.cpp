@@ -16,8 +16,6 @@
 #include "types/object_preview.h"
 #include "types/property_descriptor.h"
 
-#include "libarkbase/utils/string_helpers.h"
-
 namespace ark::tooling::inspector {
 
 // Number of maximum count of properties that can be previewed.
@@ -37,9 +35,10 @@ std::optional<std::string> GetPropertyPreviewValue(const RemoteObjectType::TypeV
     } else if (auto number = std::get_if<RemoteObjectType::NumberT>(&remobjValue)) {
         if (auto integer = std::get_if<int32_t>(number)) {
             propPreviewValue.emplace(std::to_string(*integer));
-        } else if (auto floatingPoint = std::get_if<double>(number)) {
-            propPreviewValue.emplace(
-                ark::helpers::string::Format("%g", *floatingPoint));  // NOLINT(cppcoreguidelines-pro-type-vararg)
+        } else if (auto doubleValue = std::get_if<double>(number)) {
+            propPreviewValue.emplace(ShortestDecimalString(*doubleValue));
+        } else if (auto floatValue = std::get_if<float>(number)) {
+            propPreviewValue.emplace(ShortestDecimalString(*floatValue));
         } else {
             UNREACHABLE();
         }

@@ -36,7 +36,7 @@
 #include "types/async_stack_trace.h"
 #include "types/numeric_id.h"
 #include "types/pause_on_exceptions_state.h"
-#include "runtime/tooling/inspector/types/profile_result.h"
+#include "types/profile_result.h"
 #include "types/property_descriptor.h"
 #include "types/remote_object.h"
 #include "types/scope.h"
@@ -138,6 +138,7 @@ public:
     void OnCallProfilerSetSamplingInterval(std::function<void(int32_t)> &&handler);
     void OnCallProfilerStart(std::function<Expected<bool, std::string>()> &&handler);
     void OnCallProfilerStop(std::function<Expected<Profile, std::string>()> &&handler);
+    void OnCallDumpHeapSnapshot(std::function<Expected<bool, std::string>(PtThread)> &&handler);
 
     SourceManager &GetSourceManager()
     {

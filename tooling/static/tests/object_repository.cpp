@@ -138,37 +138,6 @@ TEST_F(ObjectRepositoryTest, S)
     ASSERT_THAT(ToJson(invObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
                                                JsonProperty<JsonObject::StringT> {"description", "undefined"}));
 
-    auto holeObj = obj.CreateObject(TypedValue::Tagged(coretypes::TaggedValue(coretypes::TaggedValue::VALUE_HOLE)));
-    ASSERT_THAT(ToJson(holeObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
-                                                JsonProperty<JsonObject::StringT> {"description", "undefined"}));
-
-    auto undefObj = obj.CreateObject(
-        TypedValue::Tagged(coretypes::TaggedValue(coretypes::TaggedValue::VALUE_UNDEFINED)));
-    ASSERT_THAT(ToJson(undefObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
-                                                 JsonProperty<JsonObject::StringT> {"description", "undefined"}));
-
-    auto taggedNullObj = obj.CreateObject(
-        TypedValue::Tagged(coretypes::TaggedValue(coretypes::TaggedValue::VALUE_NULL)));
-    ASSERT_THAT(ToJson(taggedNullObj),
-                JsonProperties(JsonProperty<JsonObject::StringT> {"type", "object"},
-                               JsonProperty<JsonObject::StringT> {"subtype", "null"},
-                               JsonProperty<JsonObject::JsonObjPointer> {"value", testing::IsNull()}));
-
-    auto boolObj = obj.CreateObject(TypedValue::U1(true));
-    ASSERT_THAT(ToJson(boolObj), GetPrimitiveProperties<JsonObject::BoolT>("boolean", true));
-
-    auto negObj = obj.CreateObject(TypedValue::I32(I32_VALUE));
-    ASSERT_THAT(ToJson(negObj), GetPrimitiveProperties<JsonObject::NumT>("number", I32_VALUE));
-
-    auto hugeObj = obj.CreateObject(TypedValue::I64(I64_VALUE));
-    ASSERT_THAT(ToJson(hugeObj),
-                JsonProperties(JsonProperty<JsonObject::StringT>{"type", "bigint"},
-                               JsonProperty<JsonObject::StringT>{"unserializableValue", "200000000000002"},
-                               JsonProperty<JsonObject::StringT>{"description", "200000000000002"}));
-
-    auto doubObj = obj.CreateObject(TypedValue::F64(F64_VALUE));
-    ASSERT_THAT(ToJson(doubObj), GetPrimitiveProperties<JsonObject::NumT>("number", testing::DoubleEq(F64_VALUE)));
-
     auto globObj1 = obj.CreateGlobalObject();
     ASSERT_THAT(ToJson(globObj1), GetObjectProperties("[Global]", "Global object", "0"));
 
@@ -180,7 +149,7 @@ TEST_F(ObjectRepositoryTest, S)
     locals.emplace("a", TypedValue::U16(56U));
     locals.emplace("ref", TypedValue::Reference(clsObject));
     // "this" parameter for static languages. Note that ArkTS uses "=t" instead of "this".
-    locals.emplace("this", TypedValue::Reference(clsObject));
+    locals.emplace("=t", TypedValue::Reference(clsObject));
 
     std::optional<RemoteObject> objThis;
     auto frameObj = obj.CreateFrameObject(frame, locals, objThis);
@@ -204,6 +173,56 @@ TEST_F(ObjectRepositoryTest, S)
     auto idThis = objThis->GetObjectId();
     ASSERT_TRUE(idThis.has_value());
     ASSERT_EQ(idThis.value(), 1U);
+}
+
+TEST_F(ObjectRepositoryTest, TaggedValues)
+{
+    ObjectRepository obj;
+
+    auto holeObj = obj.CreateObject(TypedValue::Tagged(coretypes::TaggedValue(coretypes::TaggedValue::VALUE_HOLE)));
+    ASSERT_THAT(ToJson(holeObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
+                                                JsonProperty<JsonObject::StringT> {"description", "undefined"}));
+
+    auto undefObj =
+        obj.CreateObject(TypedValue::Tagged(coretypes::TaggedValue(coretypes::TaggedValue::VALUE_UNDEFINED)));
+    ASSERT_THAT(ToJson(undefObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
+                                                 JsonProperty<JsonObject::StringT> {"description", "undefined"}));
+
+    auto taggedNullObj =
+        obj.CreateObject(TypedValue::Tagged(coretypes::TaggedValue(coretypes::TaggedValue::VALUE_NULL)));
+    ASSERT_THAT(ToJson(taggedNullObj),
+                JsonProperties(JsonProperty<JsonObject::StringT> {"type", "object"},
+                               JsonProperty<JsonObject::StringT> {"subtype", "null"},
+                               JsonProperty<JsonObject::JsonObjPointer> {"value", testing::IsNull()}));
+}
+
+TEST_F(ObjectRepositoryTest, PrimitiveValues)
+{
+    ObjectRepository obj;
+
+    auto boolObj = obj.CreateObject(TypedValue::U1(true));
+    ASSERT_THAT(ToJson(boolObj), GetPrimitiveProperties<JsonObject::BoolT>("boolean", true));
+
+    auto negObj = obj.CreateObject(TypedValue::I32(I32_VALUE));
+    ASSERT_THAT(ToJson(negObj), GetPrimitiveProperties<JsonObject::NumT>("number", I32_VALUE));
+
+    auto hugeObj = obj.CreateObject(TypedValue::I64(I64_VALUE));
+    ASSERT_THAT(ToJson(hugeObj),
+                JsonProperties(JsonProperty<JsonObject::StringT> {"type", "bigint"},
+                               JsonProperty<JsonObject::StringT> {"unserializableValue", "200000000000002"},
+                               JsonProperty<JsonObject::StringT> {"description", "200000000000002"}));
+
+    auto doubObj = obj.CreateObject(TypedValue::F64(F64_VALUE));
+    ASSERT_THAT(ToJson(doubObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "number"},
+                                                JsonProperty<JsonObject::NumT> {"value", testing::DoubleEq(F64_VALUE)},
+                                                JsonProperty<JsonObject::StringT> {"description", "6.547"}));
+
+    // Floats keep their own formatting, like the runtime's Float::toString.
+    auto floatObj = obj.CreateObject(TypedValue::F32(0.3F));
+    ASSERT_THAT(ToJson(floatObj),
+                JsonProperties(JsonProperty<JsonObject::StringT> {"type", "number"},
+                               JsonProperty<JsonObject::NumT> {"value", testing::DoubleNear(0.3F, 1e-7)},
+                               JsonProperty<JsonObject::StringT> {"description", "0.3"}));
 }
 
 TEST_F(ObjectRepositoryTest, TestFrameObjectNoThis)
@@ -235,7 +254,7 @@ TEST_F(ObjectRepositoryTest, TestFrameObjectSkipVariable)
     locals.emplace("a", TypedValue::U16(56U));
     locals.emplace("ref", TypedValue::Reference(clsObject));
     // those two should be skipped
-    locals.emplace("this", TypedValue::Reference(clsObject));
+    locals.emplace("=t", TypedValue::Reference(clsObject));
     locals.emplace("opt", TypedValue::Reference(clsObject));
 
     std::optional<RemoteObject> objThis;
@@ -291,25 +310,27 @@ TEST_F(ObjectRepositoryTest, TestFrameWithUndefinedVariable)
     auto nullVar = properties[0];
     EXPECT_EQ(nullVar.GetName(), "nullVar");
     ASSERT_THAT(ToJson(nullVar),
-                GetFrameObjectProperties("nullVar", testing::Pointee(
-                    JsonProperties(JsonProperty<JsonObject::StringT> {"type", "object"},
-                                   JsonProperty<JsonObject::StringT> {"subtype", "null"},
-                                   JsonProperty<JsonObject::JsonObjPointer> {"value", testing::IsNull()}))));
+                GetFrameObjectProperties("nullVar",
+                                         testing::Pointee(JsonProperties(
+                                             JsonProperty<JsonObject::StringT> {"type", "object"},
+                                             JsonProperty<JsonObject::StringT> {"subtype", "null"},
+                                             JsonProperty<JsonObject::JsonObjPointer> {"value", testing::IsNull()}))));
 
     // 1: index of numVar
     auto numVar = properties[1];
     EXPECT_EQ(numVar.GetName(), "numVar");
     ASSERT_THAT(ToJson(numVar),
-                GetFrameObjectProperties("numVar", testing::Pointee(
-                    GetPrimitiveProperties<JsonObject::StringT>("string", "*"))));
+                GetFrameObjectProperties("numVar",
+                                         testing::Pointee(GetPrimitiveProperties<JsonObject::StringT>("string", "*"))));
 
     // 2: index of undefVar
     auto undefVar = properties[2];
     EXPECT_EQ(undefVar.GetName(), "undefVar");
     ASSERT_THAT(ToJson(undefVar),
-                GetFrameObjectProperties("undefVar", testing::Pointee(
-                    JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
-                                   JsonProperty<JsonObject::StringT> {"description", "undefined"}))));
+                GetFrameObjectProperties(
+                    "undefVar",
+                    testing::Pointee(JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
+                                                    JsonProperty<JsonObject::StringT> {"description", "undefined"}))));
 }
 }  // namespace ark::tooling::inspector::test
 

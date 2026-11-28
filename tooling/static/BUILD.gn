@@ -41,6 +41,7 @@ libarkinspector_sources = [
   "types/exception_details.cpp",
   "types/location.cpp",
   "types/object_preview.cpp",
+  "types/profile_result.cpp",
   "types/remote_object.cpp",
   "types/scope.cpp",
   "types/url_breakpoint_request.cpp",
@@ -73,6 +74,9 @@ config("libarkinspector_config") {
   if (is_ohos) {
     defines += [ "OHOS_PLATFORM" ]
   }
+  if (enable_dump_in_faultlog) {
+    defines += [ "ENABLE_DUMP_IN_FAULTLOG" ]
+  }
 }
 
 ohos_static_library("libarkinspector_plus_static") {
@@ -93,6 +97,9 @@ ohos_static_library("libarkinspector_plus_static") {
     "runtime_core:libarktsfile",
     "runtime_core:runtime_headers",
   ]
+  if (enable_dump_in_faultlog) {
+    external_deps += [ "faultloggerd:libfaultloggerd" ]
+  }
   deps = [
     "../../common:libark_toolchain_log",
     "../../websocket:libwebsocket_server",

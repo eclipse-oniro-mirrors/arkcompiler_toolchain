@@ -56,7 +56,7 @@ using namespace std::placeholders;
 namespace ark::ets::interop::js {
 // arkinspector_tests intentionally cover the pure Static ArkTS path. A full hybrid run links the interop
 // implementation from ets_runtime; here the stub only reports that no dynamic frames are present.
-bool ForEachFrameInUnionStack(void (*)(const void *, bool, void *), void *)
+bool ForEachFrameInUnionStack(const std::function<void(const void *, bool)> &)
 {
     return false;
 }
@@ -2128,6 +2128,29 @@ TEST_F(ServerTest, OnCallRuntimeRunIfWaitingForDebugger)
     });
 }
 
+TEST_F(ServerTest, OnCallDumpHeapSnapshot)
+{
+    inspectorServer.CallTargetAttachedToTarget(g_mthread);
+
+    EXPECT_CALL(server, OnCallMock("DumpHeapSnapshot.start", testing::_)).WillOnce([](testing::Unused, auto handler) {
+        JsonObject empty;
+        auto res = handler(g_sessionId, empty);
+        ResultHolder result;
+        GetResult(std::move(res), result);
+        ASSERT_THAT(*result, JsonProperties());
+        ASSERT_TRUE(g_handlerCalled);
+    });
+ 
+    auto dumpHeapSnapshot = [](PtThread thread) -> Expected<bool, std::string> {
+        g_handlerCalled = true;
+        if (thread.GetId() != g_mthread.GetId()) {
+            return Unexpected(std::string("Not equal"));
+        }
+        return true;
+    };
+
+    inspectorServer.OnCallDumpHeapSnapshot(dumpHeapSnapshot);
+}
 }  // namespace ark::tooling::inspector::test
 
 // NOLINTEND

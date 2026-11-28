@@ -191,13 +191,13 @@ bool DebuggableThread::OnMethodEntry()
     return state_.OnMethodEntry();
 }
 
-void DebuggableThread::OnSingleStep(const PtLocation &location)
+void DebuggableThread::OnSingleStep(const PtLocation &location, const char *sourceFile)
 {
     if (IsEvaluating()) {
         return;
     }
     os::memory::LockHolder lock(mutex_);
-    state_.OnSingleStep(location);
+    state_.OnSingleStep(location, sourceFile);
     while (state_.IsPaused()) {
         ObjectRepository objectRepository;
         auto hitBreakpoints = state_.GetBreakpointsByLocation(location);
