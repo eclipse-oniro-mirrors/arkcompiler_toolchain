@@ -14,6 +14,7 @@
  */
 
 #include <atomic>
+#include <mutex>
 #include "gtest/gtest.h"
 #include "inspector/connect_inspector.h"
 #include "inspector/connect_server.h"
@@ -60,14 +61,15 @@ public:
 #endif
 };
 
-bool g_profilerFlag = false;
-bool g_connectFlag = false;
-int32_t g_createInfoId = 0;
+std::atomic<bool> g_profilerFlag = false;
+std::atomic<bool> g_connectFlag = false;
+std::atomic<int32_t> g_createInfoId = 0;
 int32_t g_instanceId = 1;
-bool g_profilerCalled = false;
+std::atomic<bool> g_profilerCalled = false;
 std::atomic<bool> g_startRecordCalled = false;
 std::atomic<bool> g_stopRecordCalled = false;
 std::atomic<bool> g_debugModeCalled = false;
+std::mutex g_callbackMessageMutex;
 std::string g_arkUIMsg = "";
 std::string g_wMSMsg = "";
 std::string g_cangjieMsg = "";
@@ -81,9 +83,12 @@ void CallbackInit()
     g_startRecordCalled = false;
     g_stopRecordCalled = false;
     g_debugModeCalled = false;
-    g_arkUIMsg = "";
-    g_wMSMsg = "";
-    g_cangjieMsg = "";
+    {
+        std::lock_guard<std::mutex> lock(g_callbackMessageMutex);
+        g_arkUIMsg = "";
+        g_wMSMsg = "";
+        g_cangjieMsg = "";
+    }
 
     SetProfilerCallback(nullptr);
 
@@ -112,7 +117,8 @@ HWTEST_F(ConnectServerTest, InspectorBasicTest, testing::ext::TestSize.Level0)
 #if defined(OHOS_PLATFORM)
 static std::string CallbackErrorMessage(const char *command, const char *callbackName)
 {
-    return std::string(command) + " failed: " + callbackName + " callback is not registered";
+    return "{\"type\":\"error\",\"code\":1,\"message\":\"" + std::string(command) +
+           " failed: " + callbackName + " callback is not registered\"}";
 }
 
 static void SendInitialInspectorRequests(WebSocketClient &clientSocket)
@@ -138,10 +144,10 @@ static void VerifyCallbackErrorResponses(WebSocketClient &clientSocket)
         ConnectServerTest::START_RECORD_MESSAGE_TEST, "startRecord"));
     EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(
         ConnectServerTest::STOP_RECORD_MESSAGE_TEST, "stopRecord"));
-    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage("ArkUI", "ArkUI"));
-    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage("WMS", "WMS"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage("ArkUI", "arkUICallback"));
+    EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage("WMS", "wMSCallback"));
     EXPECT_EQ(clientSocket.Decode(), CallbackErrorMessage(ConnectServerTest::CANGJIE_MESSAGE_TEST,
-        "Cangjie"));
+        "cangjieCallback"));
 }
 
 static void SendRegisteredInspectorRequests(WebSocketClient &clientSocket)
@@ -177,16 +183,19 @@ static void RunInspectorClient(int appPid)
 
 static bool VerifyInitialServerState()
 {
-    EXPECT_FALSE(g_profilerCalled);
-    EXPECT_FALSE(g_profilerFlag);
-    EXPECT_EQ(g_createInfoId, 0);
-    EXPECT_TRUE(g_connectFlag);
-    EXPECT_TRUE(g_arkUIMsg.empty());
-    EXPECT_TRUE(g_wMSMsg.empty());
-    EXPECT_TRUE(g_cangjieMsg.empty());
-    EXPECT_FALSE(g_startRecordCalled);
-    EXPECT_FALSE(g_stopRecordCalled);
-    EXPECT_FALSE(g_debugModeCalled);
+    EXPECT_FALSE(g_profilerCalled.load());
+    EXPECT_FALSE(g_profilerFlag.load());
+    EXPECT_EQ(g_createInfoId.load(), 0);
+    EXPECT_TRUE(g_connectFlag.load());
+    {
+        std::lock_guard<std::mutex> lock(g_callbackMessageMutex);
+        EXPECT_TRUE(g_arkUIMsg.empty());
+        EXPECT_TRUE(g_wMSMsg.empty());
+        EXPECT_TRUE(g_cangjieMsg.empty());
+    }
+    EXPECT_FALSE(g_startRecordCalled.load());
+    EXPECT_FALSE(g_stopRecordCalled.load());
+    EXPECT_FALSE(g_debugModeCalled.load());
     return !testing::Test::HasFailure();
 }
 
@@ -217,16 +226,19 @@ static void RegisterConnectorCallbacks()
     SetRecordCallback(startRecordFunc, stopRecordFunc);
 
     auto arkUICb = [](const char *msg) -> void {
+        std::lock_guard<std::mutex> lock(g_callbackMessageMutex);
         g_arkUIMsg = msg;
     };
     SetArkUICallback(arkUICb);
 
     auto wMSCb = [](const char *msg) -> void {
+        std::lock_guard<std::mutex> lock(g_callbackMessageMutex);
         g_wMSMsg = msg;
     };
     SetWMSCallback(wMSCb);
 
     CJCallback cangjieCb = [](const std::string &message, SendMsgCB) -> void {
+        std::lock_guard<std::mutex> lock(g_callbackMessageMutex);
         g_cangjieMsg = message;
     };
     SetCangjieCallback(cangjieCb);
@@ -234,16 +246,19 @@ static void RegisterConnectorCallbacks()
 
 static bool VerifySecondServerState()
 {
-    EXPECT_TRUE(g_profilerCalled);
-    EXPECT_EQ(g_createInfoId, g_instanceId);
-    EXPECT_TRUE(g_startRecordCalled);
-    EXPECT_TRUE(g_stopRecordCalled);
-    EXPECT_TRUE(g_debugModeCalled);
-    EXPECT_STREQ(g_arkUIMsg.c_str(), ConnectServerTest::ARKUI_MESSAGE);
-    EXPECT_STREQ(g_wMSMsg.c_str(), ConnectServerTest::WMS_MESSAGE);
-    EXPECT_STREQ(g_cangjieMsg.c_str(), ConnectServerTest::CANGJIE_MESSAGE_TEST);
-    EXPECT_FALSE(g_profilerFlag);
-    EXPECT_FALSE(g_connectFlag);
+    EXPECT_TRUE(g_profilerCalled.load());
+    EXPECT_EQ(g_createInfoId.load(), g_instanceId);
+    EXPECT_TRUE(g_startRecordCalled.load());
+    EXPECT_TRUE(g_stopRecordCalled.load());
+    EXPECT_TRUE(g_debugModeCalled.load());
+    {
+        std::lock_guard<std::mutex> lock(g_callbackMessageMutex);
+        EXPECT_STREQ(g_arkUIMsg.c_str(), ConnectServerTest::ARKUI_MESSAGE);
+        EXPECT_STREQ(g_wMSMsg.c_str(), ConnectServerTest::WMS_MESSAGE);
+        EXPECT_STREQ(g_cangjieMsg.c_str(), ConnectServerTest::CANGJIE_MESSAGE_TEST);
+    }
+    EXPECT_FALSE(g_profilerFlag.load());
+    EXPECT_FALSE(g_connectFlag.load());
     EXPECT_TRUE(WaitForConnection());
     return !testing::Test::HasFailure();
 }

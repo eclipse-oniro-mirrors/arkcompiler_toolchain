@@ -39,8 +39,19 @@ std::function<void(bool)> g_setConnectCallBack;
 
 static void SendCallbackNotRegisteredMessage(const std::string& command, const char *callbackName)
 {
-    std::string message = command + " failed: " + callbackName + " callback is not registered";
-    g_inspector->connectServer_->SendMessage(message);
+    if (g_inspector == nullptr || g_inspector->connectServer_ == nullptr) {
+        LOGE("SendCallbackNotRegisteredMessage: inspector or connect server is nullptr");
+        return;
+    }
+
+    std::string errorMessage = command + " failed: " + callbackName + " callback is not registered";
+    std::unique_ptr<PtJson> message = PtJson::CreateObject();
+    message->Add("type", "error");
+    message->Add("code", 1);
+    message->Add("message", errorMessage.c_str());
+    std::string jsonString = message->Stringify();
+    message->ReleaseRoot();
+    g_inspector->connectServer_->SendMessage(jsonString);
 }
 
 void* HandleDebugManager(void* const server)
@@ -115,7 +126,7 @@ bool OnArkUIInspectorMessage(const std::string &message)
             g_inspector->arkUICallback_(message.c_str());
         } else {
             LOGE("OnArkUIInspectorMessage, arkUICallback_ is nullptr");
-            SendCallbackNotRegisteredMessage(domain, "ArkUI");
+            SendCallbackNotRegisteredMessage(domain, "arkUICallback");
         }
         return true;
     } else if (domain == "WMS") {
@@ -124,7 +135,7 @@ bool OnArkUIInspectorMessage(const std::string &message)
             g_inspector->wMSCallback_(message.c_str());
         } else {
             LOGE("OnArkUIInspectorMessage, wMSCallback_ is nullptr");
-            SendCallbackNotRegisteredMessage(domain, "WMS");
+            SendCallbackNotRegisteredMessage(domain, "wMSCallback");
         }
         return true;
     } else {
@@ -141,7 +152,7 @@ bool OnCangjieInspectorMessage(const std::string &message)
             g_inspector->cangjieCallback_(message, SendMessage);
         } else {
             LOGE("OnCangjieInspectorMessage, cangjieCallback_ is nullptr");
-            SendCallbackNotRegisteredMessage(CANGJIE_MESSAGE, "Cangjie");
+            SendCallbackNotRegisteredMessage(CANGJIE_MESSAGE, "cangjieCallback");
         }
         return true;
     } else {
@@ -161,8 +172,7 @@ static void HandleArkUIStateProfilerMessage(const std::string &message)
             SendCallbackNotRegisteredMessage(OPEN_ARKUI_STATE_PROFILER,
                 "setArkUIStateProfilerStatus");
         }
-    }
-    if (message.find(CLOSE_ARKUI_STATE_PROFILER, 0) != std::string::npos) {
+    } else if (message.find(CLOSE_ARKUI_STATE_PROFILER, 0) != std::string::npos) {
         if (g_inspector->setArkUIStateProfilerStatus_ != nullptr) {
             LOGI("state profiler close");
             g_inspector->setArkUIStateProfilerStatus_(false);
@@ -193,8 +203,8 @@ static void HandleStopDebuggerMessage(const std::string &message)
     if (message.find(STOPDEBUGGER_MESSAGE, 0) == std::string::npos) {
         return;
     }
-    g_inspector->waitingForDebugger_ = true;
     if (g_inspector->setDebugMode_ != nullptr) {
+        g_inspector->waitingForDebugger_ = true;
         LOGI("stopDebugger start");
         g_inspector->setDebugMode_();
     } else {
