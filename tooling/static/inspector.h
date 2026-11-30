@@ -51,11 +51,28 @@
 #include "tooling/hybrid_step/frame_info_extractor.h"
 
 namespace ark::tooling {
-class DebugInterface;
 
 namespace inspector {
-// NOLINTNEXTLINE(fuchsia-virtual-inheritance)
-class Server;
+
+// Per-enumeration frame-processing state shared by the static and hybrid frame
+// processors. Kept as a single parameter so the helper functions stay within
+// the readability-function-size parameter threshold.
+struct FrameEnumerationState {
+    FrameId frameId = 0;
+    size_t frameObjectIndex = 0;
+    // In refresh mode, 0-based index of the current visible frame (static or
+    // dynamic), matching the CDP frameNumber numbering used at creation.
+    size_t callFrameIndex = 0;
+    bool refresh = false;
+    // In refresh mode, only the frame at this index is rebuilt; other frames
+    // are skipped. std::nullopt means "refresh all frames" (not used by the
+    // evaluate path, but kept for potential future targeted-refresh needs).
+    std::optional<size_t> targetFrameIndex;
+    // Set when the target frame is found and its snapshot is rebuilt.
+    bool targetHit = false;
+    // Set when a frame snapshot fails to rebuild (refresh mode only).
+    bool refreshFailed = false;
+};
 
 class Inspector final : public PtHooks {
 public:
@@ -133,10 +150,21 @@ private:
     void DebuggableThreadPostSuspend(PtThread thread, ObjectRepository &objectRepository,
                                      const std::vector<BreakpointId> &hitBreakpoints, ObjectHeader *exception,
                                      PauseReason pauseReason);
-    void EnumerateStaticFrames(PtThread thread, ObjectRepository &objectRepository, FrameId &frameId,
+    void EnumerateStaticFrames(PtThread thread, ObjectRepository &objectRepository, FrameEnumerationState &state,
                                const InspectorServer::FrameInfoHandler &handler);
-    void EnumerateHybridFrames(ObjectRepository &objectRepository, FrameId &frameId,
+    void EnumerateHybridFrames(ObjectRepository &objectRepository, FrameEnumerationState &state,
                                const InspectorServer::FrameInfoHandler &handler);
+    // Re-runs the frame enumeration in refresh mode, rebuilding only the
+    // static frame snapshot at `frameNumber` in place (same RemoteObjectId)
+    // after an evaluate (setvalue). Stops the enumeration after processing
+    // the target frame. Returns false if the target frame snapshot failed
+    // to rebuild or the enumeration failed before reaching it.
+    bool RefreshFrame(PtThread thread, ObjectRepository &objectRepository, size_t frameNumber);
+    // Requests a frame snapshot refresh after a successful evaluate (setvalue)
+    // for the evaluated frame only, so a subsequent getProperties returns the
+    // post-evaluate values. Logs a warning if the request cannot run or the
+    // snapshot fails to rebuild.
+    void RefreshFrameSnapshots(PtThread thread, DebuggableThread &debuggableThread, size_t frameNumber);
 
     void NotifyExecutionEnded();
 

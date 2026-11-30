@@ -44,6 +44,16 @@ static constexpr const char *g_source = R"(
     }
 )";
 
+namespace {
+// Values used by the RefreshFrameObject* tests; named to avoid magic numbers.
+constexpr int32_t INITIAL_LOCAL_A_VALUE = 10;
+constexpr int32_t INITIAL_LOCAL_B_VALUE = 20;
+constexpr int32_t UPDATED_LOCAL_A_VALUE = 99;
+constexpr int32_t UPDATED_LOCAL_B_VALUE = 100;
+constexpr int32_t REBUILT_LOCAL_A_VALUE = 42;
+constexpr int32_t INVALID_FRAME_INDEX = 10;
+}  // namespace
+
 class ObjectRepositoryTest : public testing::Test {
 protected:
     static void SetUpTestSuite()
@@ -357,6 +367,7 @@ TEST_F(ObjectRepositoryTest, TestFrameWithUndefinedVariable)
                     testing::Pointee(JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
                                                     JsonProperty<JsonObject::StringT> {"description", "undefined"}))));
 }
+
 TEST_F(ObjectRepositoryTest, ObjectIdentityAndFramePropertiesWithPreviewRequested)
 {
     ObjectRepository objects;
@@ -378,6 +389,114 @@ TEST_F(ObjectRepositoryTest, ObjectIdentityAndFramePropertiesWithPreviewRequeste
     }
 }
 
+TEST_F(ObjectRepositoryTest, RefreshFrameObjectUpdatesSnapshot)
+{
+    ObjectRepository obj;
+
+    PtDebugFrame frame(methodFoo, nullptr);
+    std::map<std::string, TypedValue> locals;
+    locals.emplace("a", TypedValue::I32(INITIAL_LOCAL_A_VALUE));
+    std::optional<RemoteObject> objThis;
+    auto frameObj = obj.CreateFrameObject(frame, locals, objThis);
+    auto frameId = frameObj.GetObjectId().value();
+
+    // Refresh the first (index 0) frame snapshot with a new locals map.
+    std::map<std::string, TypedValue> refreshedLocals;
+    refreshedLocals.emplace("a", TypedValue::I32(UPDATED_LOCAL_A_VALUE));
+    ASSERT_TRUE(obj.RefreshFrameObject(0, refreshedLocals));
+
+    // The frame object keeps the same RemoteObjectId, but its properties are
+    // rebuilt from the refreshed locals.
+    auto properties = obj.GetProperties(frameId, false);
+    ASSERT_EQ(properties.size(), 1UL);
+    ASSERT_EQ(properties[0].GetName(), "a");
+    ASSERT_THAT(ToJson(properties[0]),
+                GetFrameObjectProperties("a", testing::Pointee(
+                    GetPrimitiveProperties<JsonObject::NumT>("number", UPDATED_LOCAL_A_VALUE))));
+}
+TEST_F(ObjectRepositoryTest, RefreshFrameObjectRebuildsSnapshot)
+{
+    ObjectRepository obj;
+
+    PtDebugFrame frame(methodFoo, nullptr);
+    std::map<std::string, TypedValue> locals;
+    locals.emplace("a", TypedValue::I32(INITIAL_LOCAL_A_VALUE));
+    locals.emplace("b", TypedValue::I32(INITIAL_LOCAL_B_VALUE));
+    std::optional<RemoteObject> objThis;
+    auto frameObj = obj.CreateFrameObject(frame, locals, objThis);
+    auto frameId = frameObj.GetObjectId().value();
+
+    // Refreshing replaces the whole snapshot: `b` disappears and `a` changes.
+    std::map<std::string, TypedValue> refreshedLocals;
+    refreshedLocals.emplace("a", TypedValue::I32(REBUILT_LOCAL_A_VALUE));
+    ASSERT_TRUE(obj.RefreshFrameObject(0, refreshedLocals));
+
+    auto properties = obj.GetProperties(frameId, false);
+    ASSERT_EQ(properties.size(), 1UL);
+    ASSERT_EQ(properties[0].GetName(), "a");
+    ASSERT_THAT(ToJson(properties[0]),
+                GetFrameObjectProperties("a", testing::Pointee(
+                    GetPrimitiveProperties<JsonObject::NumT>("number", REBUILT_LOCAL_A_VALUE))));
+}
+TEST_F(ObjectRepositoryTest, RefreshFrameObjectOutOfRangeIsNoop)
+{
+    ObjectRepository obj;
+
+    PtDebugFrame frame(methodFoo, nullptr);
+    std::map<std::string, TypedValue> locals;
+    locals.emplace("a", TypedValue::I32(INITIAL_LOCAL_A_VALUE));
+    std::optional<RemoteObject> objThis;
+    auto frameObj = obj.CreateFrameObject(frame, locals, objThis);
+    auto frameId = frameObj.GetObjectId().value();
+
+    // An out-of-range frame index must not crash and must leave the snapshot
+    // untouched.
+    ASSERT_FALSE(obj.RefreshFrameObject(INVALID_FRAME_INDEX, locals));
+
+    auto properties = obj.GetProperties(frameId, false);
+    ASSERT_EQ(properties.size(), 1UL);
+    ASSERT_EQ(properties[0].GetName(), "a");
+    ASSERT_THAT(ToJson(properties[0]),
+                GetFrameObjectProperties("a", testing::Pointee(
+                    GetPrimitiveProperties<JsonObject::NumT>("number", INITIAL_LOCAL_A_VALUE))));
+}
+TEST_F(ObjectRepositoryTest, RefreshFrameObjectUpdatesOnlyRequestedFrameIndex)
+{
+    ObjectRepository obj;
+
+    PtDebugFrame frame(methodFoo, nullptr);
+    std::optional<RemoteObject> objThis;
+
+    std::map<std::string, TypedValue> firstLocals;
+    firstLocals.emplace("a", TypedValue::I32(INITIAL_LOCAL_A_VALUE));
+    auto firstFrameObj = obj.CreateFrameObject(frame, firstLocals, objThis);
+    auto firstFrameId = firstFrameObj.GetObjectId().value();
+
+    std::map<std::string, TypedValue> secondLocals;
+    secondLocals.emplace("b", TypedValue::I32(INITIAL_LOCAL_B_VALUE));
+    auto secondFrameObj = obj.CreateFrameObject(frame, secondLocals, objThis);
+    auto secondFrameId = secondFrameObj.GetObjectId().value();
+
+    // Refresh only the second frame (index 1); the first frame (index 0) must
+    // stay untouched, regardless of the exact frame object ids.
+    std::map<std::string, TypedValue> refreshedLocals;
+    refreshedLocals.emplace("b", TypedValue::I32(UPDATED_LOCAL_B_VALUE));
+    ASSERT_TRUE(obj.RefreshFrameObject(1, refreshedLocals));
+
+    auto secondProperties = obj.GetProperties(secondFrameId, false);
+    ASSERT_EQ(secondProperties.size(), 1UL);
+    ASSERT_EQ(secondProperties[0].GetName(), "b");
+    ASSERT_THAT(ToJson(secondProperties[0]),
+                GetFrameObjectProperties("b", testing::Pointee(
+                    GetPrimitiveProperties<JsonObject::NumT>("number", UPDATED_LOCAL_B_VALUE))));
+
+    auto firstProperties = obj.GetProperties(firstFrameId, false);
+    ASSERT_EQ(firstProperties.size(), 1UL);
+    ASSERT_EQ(firstProperties[0].GetName(), "a");
+    ASSERT_THAT(ToJson(firstProperties[0]),
+                GetFrameObjectProperties("a", testing::Pointee(
+                    GetPrimitiveProperties<JsonObject::NumT>("number", INITIAL_LOCAL_A_VALUE))));
+}
 }  // namespace ark::tooling::inspector::test
 
 // NOLINTEND

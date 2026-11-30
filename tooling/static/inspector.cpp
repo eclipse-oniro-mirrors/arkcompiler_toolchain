@@ -735,7 +735,7 @@ std::string Inspector::GetSourceCode(std::string_view sourceFile, std::string_vi
 }
 
 static void ProcessStaticFrame(const PtFrame *ptFrame, DebugInfoCache &debugInfoCache,
-                               ObjectRepository &objectRepository, FrameId &frameId,
+                               ObjectRepository &objectRepository, FrameEnumerationState &state,
                                const InspectorServer::FrameInfoHandler &handler)
 {
     auto *method = ptFrame->GetMethod();
@@ -751,22 +751,48 @@ static void ProcessStaticFrame(const PtFrame *ptFrame, DebugInfoCache &debugInfo
         return;
     }
 
+    if (state.refresh) {
+        // Rebuild the frame snapshot in place so that a subsequent
+        // getProperties on the frame scope returns post-evaluate values
+        // callFrameIndex tracks the CDP frameNumber; frameObjectIndex tracks
+        // the static-only snapshot index in frameObjectIds_.
+        if (!state.targetFrameIndex.has_value() || state.callFrameIndex == *state.targetFrameIndex) {
+            state.targetHit = true;
+            if (!objectRepository.RefreshFrameObject(state.frameObjectIndex, debugInfoCache.GetLocals(*ptFrame))) {
+                state.refreshFailed = true;
+            }
+        }
+        ++state.callFrameIndex;
+        ++state.frameObjectIndex;
+        return;
+    }
+
     std::optional<RemoteObject> objThis;
     auto frameObject = objectRepository.CreateFrameObject(*ptFrame, debugInfoCache.GetLocals(*ptFrame), objThis);
+    ++state.frameObjectIndex;
+    ++state.callFrameIndex;
     auto scopeChain = std::vector {Scope(Scope::Type::LOCAL, std::move(frameObject)),
                                    Scope(Scope::Type::GLOBAL, objectRepository.CreateGlobalObject())};
 
     auto *pandaFile = method->GetPandaFile();
     std::string_view scriptIdentity = pandaFile == nullptr ? std::string_view {} : pandaFile->GetFilename();
-    handler(frameId++, methodName, sourceFile, scriptIdentity, lineNumber, scopeChain, objThis, true);
+    handler(state.frameId++, methodName, sourceFile, scriptIdentity, lineNumber, scopeChain, objThis, true);
 }
 
-static void ProcessDynamicFrame(const void *vm, const void *frame, FrameId &frameId,
+// CC-OFFNXT(G.CNS.04-CPP) state is mutated when frame info is reported
+static void ProcessDynamicFrame(const void *vm, const void *frame, FrameEnumerationState &state,
                                 const InspectorServer::FrameInfoHandler &handler)
 {
     panda::tooling::hybrid_step::UnifiedFrameInfo frameInfo;
     auto &frameInfoExtractor = panda::tooling::hybrid_step::FrameInfoExtractor::Get();
     if (!frameInfoExtractor.ExtractDynamicFrameInfo(vm, frame, frameInfo) || !frameInfo.hasInfo) {
+        return;
+    }
+
+    ++state.callFrameIndex;
+    if (state.refresh) {
+        // Dynamic frames have no snapshot to refresh; counting them keeps
+        // callFrameIndex aligned with CDP frameNumber.
         return;
     }
 
@@ -789,20 +815,34 @@ static void ProcessDynamicFrame(const void *vm, const void *frame, FrameId &fram
         objThis = ConvertFromUnifiedRemoteObject(frameInfo.thisObject.value());
     }
 
-    handler(frameId++, frameInfo.methodName, frameInfo.sourceFile, {}, frameInfo.lineNumber + 1, scopeChain, objThis,
-            false);
+    handler(state.frameId++, frameInfo.methodName, frameInfo.sourceFile, {}, frameInfo.lineNumber + 1,
+            scopeChain, objThis, false);
 }
 
-void Inspector::EnumerateStaticFrames(PtThread thread, ObjectRepository &objectRepository, FrameId &frameId,
-                                      const InspectorServer::FrameInfoHandler &handler)
+// CC-OFFNXT(G.CNS.04-CPP) objectRepository and state are mutated by ProcessStaticFrame
+void Inspector::EnumerateStaticFrames(PtThread thread, ObjectRepository &objectRepository,
+                                      FrameEnumerationState &state, const InspectorServer::FrameInfoHandler &handler)
 {
-    HandleError(debugger_.EnumerateFrames(thread, [this, &objectRepository, &frameId, &handler](const PtFrame &frame) {
-        ProcessStaticFrame(&frame, debugInfoCache_, objectRepository, frameId, handler);
-        return true;
-    }));
+    bool stopAfterTarget = false;
+    auto enumerateResult = debugger_.EnumerateFrames(
+        thread, [this, &objectRepository, &state, &handler, &stopAfterTarget](const PtFrame &frame) {
+            ProcessStaticFrame(&frame, debugInfoCache_, objectRepository, state, handler);
+            // Stop the enumeration early if we just processed the target frame.
+            if (state.targetFrameIndex.has_value() &&
+                state.callFrameIndex > *state.targetFrameIndex) {
+                stopAfterTarget = true;
+                return false;
+            }
+            return true;
+        });
+    bool enumFailed = !HandleError(std::move(enumerateResult));
+    // Early stop (callback returned false) is not a real error.
+    if (enumFailed && !stopAfterTarget) {
+        state.refreshFailed = true;
+    }
 }
 
-void Inspector::EnumerateHybridFrames(ObjectRepository &objectRepository, FrameId &frameId,
+void Inspector::EnumerateHybridFrames(ObjectRepository &objectRepository, FrameEnumerationState &state,
                                       const InspectorServer::FrameInfoHandler &handler)
 {
     const void *vm = ets::interop::js::GetEcmaVM();
@@ -811,8 +851,8 @@ void Inspector::EnumerateHybridFrames(ObjectRepository &objectRepository, FrameI
         DebugInfoCache &debugInfoCache;
         ObjectRepository &objectRepository;
         const InspectorServer::FrameInfoHandler &handler;
-        FrameId &frameId;
-    } frameData {vm, debugInfoCache_, objectRepository, handler, frameId};
+        FrameEnumerationState &state;
+    } frameData {vm, debugInfoCache_, objectRepository, handler, state};
     ets::interop::js::ForEachFrameInUnionStack(
         [](const void *frame, bool isStaticFrame, void *userData) {
             auto *d = static_cast<InspectorFrameData *>(userData);
@@ -821,14 +861,59 @@ void Inspector::EnumerateHybridFrames(ObjectRepository &objectRepository, FrameI
                 auto *method = static_cast<Method *>(staticFrame->methodPtr);
                 auto *interpFrame = static_cast<Frame *>(staticFrame->framePtr);
                 tooling::PtDebugFrame ptFrame(method, interpFrame);
-                ProcessStaticFrame(&ptFrame, d->debugInfoCache, d->objectRepository, d->frameId, d->handler);
+                ProcessStaticFrame(&ptFrame, d->debugInfoCache, d->objectRepository, d->state, d->handler);
             } else {
-                ProcessDynamicFrame(d->vm, frame, d->frameId, d->handler);
+                ProcessDynamicFrame(d->vm, frame, d->state, d->handler);
             }
         },
         &frameData);
 }
 
+// Rebuilds the static frame snapshots created on suspension so that a
+// subsequent getProperties on a frame scope returns post-evaluate (setvalue)
+// values for the target frame only. Dynamic frames are counted toward
+// callFrameIndex in hybrid enumeration but have no snapshot to refresh.
+// The enumeration walks the same path as on creation but stops after
+// processing the target frame; other frames' snapshots are left untouched.
+// CC-OFFNXT(G.CNS.04-CPP) objectRepository is mutated through the frame enumeration helpers below
+bool Inspector::RefreshFrame(PtThread thread, ObjectRepository &objectRepository, size_t frameNumber)
+{
+    FrameEnumerationState state;
+    state.refresh = true;
+    state.targetFrameIndex = frameNumber;
+    bool isEmpty = true;
+    ets::interop::js::UnionStackIsEmpty(&isEmpty);
+    // `handler` is not used in refresh mode; pass a dummy one
+    auto dummyHandler = [](FrameId, std::string_view, std::string_view, std::string_view, size_t,
+                           const std::vector<Scope> &, const std::optional<RemoteObject> &, bool) {};
+    if (isEmpty) {
+        EnumerateStaticFrames(thread, objectRepository, state, dummyHandler);
+    } else {
+        EnumerateHybridFrames(objectRepository, state, dummyHandler);
+    }
+    // Return false if the target frame was never found (e.g. it is a dynamic
+    // frame, which has no snapshot to refresh) or the snapshot rebuild failed.
+    return state.targetHit && !state.refreshFailed;
+}
+
+// Refreshes the frame snapshot for the evaluated frame only after a successful
+// evaluate (setvalue), so a subsequent getProperties on that frame scope
+// returns the post-evaluate values with the same RemoteObjectId. This also
+// covers the managed-exception case: an assignment before the throw has
+// already taken effect. Engine-level errors do not reach this path (no user
+// code was executed), so no refresh is performed.
+void Inspector::RefreshFrameSnapshots(PtThread thread, DebuggableThread &debuggableThread, size_t frameNumber)
+{
+    bool refreshOk = false;
+    bool requestOk = debuggableThread.RequestToObjectRepository(
+        [this, thread, frameNumber, &refreshOk](ObjectRepository &objectRepository) {
+            refreshOk = RefreshFrame(thread, objectRepository, frameNumber);
+        });
+    if (!requestOk || !refreshOk) {
+        LOG(WARNING, DEBUGGER) << "Evaluate: frame snapshot refresh failed (requestOk=" << requestOk
+                               << ", refreshOk=" << refreshOk << ")";
+    }
+}
 
 void Inspector::DebuggableThreadPostSuspend(PtThread thread, ObjectRepository &objectRepository,
                                             const std::vector<BreakpointId> &hitBreakpoints, ObjectHeader *exception,
@@ -845,16 +930,17 @@ void Inspector::DebuggableThreadPostSuspend(PtThread thread, ObjectRepository &o
     auto asyncStackTrace = asyncStackSnapshotView == nullptr
                                ? nullptr
                                : inspectorServer_.CreateAsyncStackTrace(*asyncStackSnapshotView, resolveAsyncFrame);
-    inspectorServer_.CallDebuggerPaused({thread, hitBreakpoints, exceptionRemoteObject, pauseReason,
-                                         [this, thread, isEmpty, &objectRepository](auto &handler) {
-                                             FrameId frameId = 0;
-                                             if (isEmpty) {
-                                                 EnumerateStaticFrames(thread, objectRepository, frameId, handler);
-                                             } else {
-                                                 EnumerateHybridFrames(objectRepository, frameId, handler);
-                                             }
-                                         },
-                                         asyncStackTrace.get()});
+    inspectorServer_.CallDebuggerPaused(
+        {thread, hitBreakpoints, exceptionRemoteObject, pauseReason,
+         [this, thread, isEmpty, &objectRepository](auto &handler) {
+             FrameEnumerationState state;
+             if (isEmpty) {
+                 EnumerateStaticFrames(thread, objectRepository, state, handler);
+             } else {
+                 EnumerateHybridFrames(objectRepository, state, handler);
+             }
+         },
+         asyncStackTrace.get()});
 
     if (!hitBreakpoints.empty()) {
         PauseOtherThreads(thread);
@@ -886,7 +972,12 @@ Expected<EvaluationResult, std::string> Inspector::Evaluate(PtThread thread, con
 
     std::string bytecode;
     Base64Decoder::Decode(bytecodeBase64, bytecode);
+
     auto optResult = debuggableThread->EvaluateExpression(frameNumber, bytecode);
+    if (optResult) {
+        RefreshFrameSnapshots(thread, *debuggableThread, frameNumber);
+    }
+
     if (!optResult) {
         return Unexpected(std::move(optResult.Error()));
     }
