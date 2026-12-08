@@ -27,6 +27,9 @@
 
 namespace ark::tooling::inspector {
 class EvaluationEngine;
+namespace test {
+class ThreadStateTest;
+} // namespace test
 
 /// @brief Base breakpoint class
 class BreakpointBase {
@@ -84,6 +87,15 @@ public:
     virtual bool ShouldStopAt(const PtLocation &location, EvaluationEngine &engine) = 0;
 
     /**
+     * @brief Check if this is a plain (non-conditional) breakpoint
+     * @returns true for plain breakpoints, false for conditional ones
+     */
+    virtual bool IsPlain() const
+    {
+        return false;
+    }
+
+    /**
      * @brief Set locations for current breakpoint
      * @param[out] sourceFiles returns sourceFiles where breakpoint was set
      * @param[in] debugCache debug cache to link src files with bytecode executable
@@ -104,6 +116,8 @@ protected:
     }
 
 private:
+    friend class test::ThreadStateTest;
+
     BreakpointId id_;
     bool resolved_ {false};
 };

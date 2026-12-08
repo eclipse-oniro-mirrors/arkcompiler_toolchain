@@ -41,6 +41,25 @@ bool BreakpointStorage::ShouldStopAtBreakpoint(const PtLocation &location, Evalu
     return false;
 }
 
+bool BreakpointStorage::HasPlainBreakpointAt(const PtLocation &location, bool ignoreActive) const
+{
+    os::memory::ReadLockHolder lock(lock_);
+
+    if (!ignoreActive && !breakpointsActive_) {
+        return false;
+    }
+
+    auto rng = breakpointLocations_.equal_range(location);
+
+    for (auto iter = rng.first; iter != rng.second; ++iter) {
+        auto bpIter = breakpointStorage_.find(iter->second);
+        if (bpIter != breakpointStorage_.end() && bpIter->second->IsPlain()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void BreakpointStorage::ResolveBreakpoints(const panda_file::File &file,
                                            const panda_file::DebugInfoExtractor *debugInfoCache)
 {

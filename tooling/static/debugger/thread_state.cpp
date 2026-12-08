@@ -36,6 +36,9 @@ void ThreadState::Reset()
     skipAllPauses_ = false;
     pauseOnExceptionsState_ = PauseOnExceptionsState::NONE;
     lastLineNumber_ = 0;
+    recheckLocation_.reset();
+    pausedLocHadPlainBp_ = false;
+    pausedByBreakOnStart_ = false;
 }
 
 void ThreadState::BreakOnStart()
@@ -46,11 +49,35 @@ void ThreadState::BreakOnStart()
     breakOnStart_ = true;
 }
 
+bool ThreadState::TryContinue()
+{
+    if (paused_ && recheckLocation_.has_value() && !skipAllPauses_ &&
+        !pausedLocHadPlainBp_ && bpStorage_.HasPlainBreakpointAt(*recheckLocation_)) {
+        recheckLocation_.reset();
+        pausedLocHadPlainBp_ = false;
+        pauseReason_ = PauseReason::OTHER;
+        return false;
+    }
+    Continue();
+    return true;
+}
+
+void ThreadState::RecordPausedLocation(const PtLocation &location)
+{
+    if (!recheckLocation_.has_value()) {
+        recheckLocation_ = location;
+    }
+    pausedLocHadPlainBp_ = bpStorage_.HasPlainBreakpointAt(location, true);
+}
+
 void ThreadState::Continue()
 {
     stepKind_ = StepKind::NONE;
     paused_ = false;
     pauseReason_ = PauseReason::OTHER;
+    pausedByBreakOnStart_ = false;
+    recheckLocation_.reset();
+    pausedLocHadPlainBp_ = false;
     // Reset STATIC_TO_DYNAMIC flag to be false when resuming
     HybridSingleStepper::GetInstance().SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, false);
 }
@@ -61,6 +88,9 @@ void ThreadState::ContinueTo(std::unordered_set<PtLocation, HashLocation> locati
     stepLocations_ = std::move(locations);
     paused_ = false;
     pauseReason_ = PauseReason::OTHER;
+    pausedByBreakOnStart_ = false;
+    recheckLocation_.reset();
+    pausedLocHadPlainBp_ = false;
     // Reset STATIC_TO_DYNAMIC flag to be false when resuming
     HybridSingleStepper::GetInstance().SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, false);
 }
@@ -72,6 +102,9 @@ void ThreadState::StepInto(std::unordered_set<PtLocation, HashLocation> location
     stepLocations_ = std::move(locations);
     paused_ = false;
     pauseReason_ = PauseReason::STEP;
+    pausedByBreakOnStart_ = false;
+    recheckLocation_.reset();
+    pausedLocHadPlainBp_ = false;
     // Set STATIC_TO_DYNAMIC flag to be true in order for
     // static side to pause when stepping from static to dynamic
     HybridSingleStepper::GetInstance().SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, true);
@@ -84,6 +117,9 @@ void ThreadState::StepOver(std::unordered_set<PtLocation, HashLocation> location
     stepLocations_ = std::move(locations);
     paused_ = false;
     pauseReason_ = PauseReason::STEP;
+    pausedByBreakOnStart_ = false;
+    recheckLocation_.reset();
+    pausedLocHadPlainBp_ = false;
 }
 
 void ThreadState::StepOut()
@@ -92,6 +128,9 @@ void ThreadState::StepOut()
     methodEntered_ = true;
     paused_ = false;
     pauseReason_ = PauseReason::STEP;
+    pausedByBreakOnStart_ = false;
+    recheckLocation_.reset();
+    pausedLocHadPlainBp_ = false;
     // Set STATIC_TO_DYNAMIC flag to be true in order for
     // static side to pause when stepping from static to dynamic
     HybridSingleStepper::GetInstance().SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, true);
@@ -137,6 +176,7 @@ void ThreadState::OnException(bool uncaught)
     }
     if (paused_) {
         pauseReason_ = PauseReason::EXCEPTION;
+        pausedByBreakOnStart_ = false;
     }
 }
 
@@ -204,15 +244,18 @@ bool ThreadState::HandleBreakOnStart(const PtLocation &location)
         paused_ = true;
         UpdateLineNumber(location.GetLineNumber());
         pauseReason_ = PauseReason::OTHER;
+        pausedByBreakOnStart_ = false;
         return true;
     }
-    if (stepKind_ != StepKind::STEP_INTO) {
+    const bool isBreakOnStartReason = stepKind_ != StepKind::STEP_INTO;
+    if (isBreakOnStartReason) {
         pauseReason_ = PauseReason::BREAK_ON_START;
     }
     stepKind_ = StepKind::BREAK_ON_START;
     paused_ = true;
     UpdateLineNumber(location.GetLineNumber());
     breakOnStart_ = false;
+    pausedByBreakOnStart_ = isBreakOnStartReason;
     return true;
 }
 
@@ -227,6 +270,7 @@ bool ThreadState::HandleDynamicToStatic(int32_t lineNumber)
     paused_ = true;
     UpdateLineNumber(lineNumber);
     pauseReason_ = PauseReason::OTHER;
+    pausedByBreakOnStart_ = false;
     return true;
 }
 
@@ -237,11 +281,13 @@ bool ThreadState::HandleBreakpointHit(const PtLocation &location)
     }
     paused_ = true;
     UpdateLineNumber(location.GetLineNumber());
+    pausedByBreakOnStart_ = false;
     return true;
 }
 
 void ThreadState::HandleStep(const PtLocation &location)
 {
+    pausedByBreakOnStart_ = false;
     int32_t lineNumber = location.GetLineNumber();
     switch (stepKind_) {
         case StepKind::NONE:
@@ -281,15 +327,21 @@ void ThreadState::OnSingleStep(const PtLocation &location)
 {
     ASSERT(!paused_);
     if (breakOnStart_ && HandleBreakOnStart(location)) {
+        RecordPausedLocation(location);
         return;
     }
     if (HandleDynamicToStatic(location.GetLineNumber())) {
+        RecordPausedLocation(location);
         return;
     }
     if (HandleBreakpointHit(location)) {
+        RecordPausedLocation(location);
         return;
     }
     HandleStep(location);
+    if (paused_) {
+        RecordPausedLocation(location);
+    }
 }
 
 bool ThreadState::ShouldStopAtBreakpoint(const PtLocation &location)

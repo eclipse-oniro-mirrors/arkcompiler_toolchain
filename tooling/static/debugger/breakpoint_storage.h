@@ -25,6 +25,10 @@
 
 namespace ark::tooling::inspector {
 
+namespace test {
+class ThreadStateTest;
+} // namespace test
+
 /**
  * @brief Blocking breakpoint storage class, adds functionality to add/remove/enable/disable breakpoints,
  * Allows threads to check if it should stop at location
@@ -94,7 +98,21 @@ public:
      */
     void RemoveBreakpoints(const std::function<bool(const PtLocation &loc)> &filter);
 
+    /**
+     * @brief Check if a plain (non-conditional) breakpoint is set at the location.
+     * Unlike ShouldStopAtBreakpoint, never evaluates conditions, so it is safe to call
+     * on the server thread (no live frame context required).
+     * @param[in] location
+     * @param[in] ignoreActive when true, the global breakpointsActive_ switch is ignored
+     *            (used to snapshot whether a breakpoint exists at a paused location
+     *            regardless of the activation state at pause time)
+     * @returns true if a matching plain breakpoint is found
+     */
+    bool HasPlainBreakpointAt(const PtLocation &location, bool ignoreActive = false) const;
+
 private:
+    friend class test::ThreadStateTest;
+
     mutable os::memory::RWLock lock_;
     bool breakpointsActive_ GUARDED_BY(lock_) {true};
     BreakpointId nextBreakpointId_ GUARDED_BY(lock_) = 0;

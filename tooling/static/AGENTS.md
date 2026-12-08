@@ -30,7 +30,7 @@
 | 入口 | 修改时核对 |
 |---|---|
 | InspectorServer | 处理 Debugger、Runtime、Target 和 CPU 采样请求。堆快照请求由 runtime_core 的 InspectorServer 注册。本模块原生采样接口仅支持 CPU 采样。新增方法时同时更新协议类型、注册、Inspector 实现和响应测试。 |
-| BreakpointStorage、EvaluationEngine | 一个源码位置可解析为多个断点；条件断点绑定单个位置，由应用线程在指定帧执行前端生成的 base64 字节码，仅布尔 true 触发暂停。 |
+| BreakpointStorage、EvaluationEngine | 一个源码位置可解析为多个断点；条件断点绑定单个位置，由应用线程在指定帧执行前端生成的 base64 字节码，仅布尔 true 触发暂停。暂停后在原位置新设普通断点时，ThreadState::TryContinue 一次性吞掉 resume 并重新暂停上报；HasPlainBreakpointAt 不求值条件，server 线程可调，详见 SDD"断点与单步"表。 |
 | ObjectRepository | 帧和断点查询使用暂停期对象仓储。OnConsoleCall 在运行态也会于应用线程创建临时仓储转换参数；两条路径均须遵守 mutator 锁及句柄作用域。 |
 | DebugInfoCache、SessionManager、SourceManager | 调试信息缓存由加载与查询线程共享。线程对应 sessionId，源码对应 script ID，维护各自的映射和锁。 |
 | StaticFrameProvider、CreateAsyncStackTrace | 混合帧标记 isStaticFrame=true，保留作用域和远端对象类型；异步栈按运行时快照转换帧和父链，回归使用 tests/async_stack_promise_test_abc。 |
@@ -82,3 +82,4 @@ prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 arkcomp
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |
+| 1.1 | 2026-12-09 | 补充 resume 复查（TryContinue/HasPlainBreakpointAt）机制路由，同步 SDD。 |

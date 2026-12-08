@@ -71,6 +71,8 @@ public:
 
     const panda_file::DebugInfoExtractor *GetDebugInfo(const panda_file::File *file) const;
 
+    const panda_file::DebugInfoExtractor *GetDebugInfoByFilename(std::string_view filename) const;
+
 private:
     std::string GetSourceCodeByIdentity(std::string_view sourceFile, std::string_view scriptIdentity);
     std::string GetDisassemblySourceCode(std::string_view sourceFile);

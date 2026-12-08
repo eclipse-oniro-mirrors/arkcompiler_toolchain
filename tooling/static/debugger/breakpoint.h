@@ -24,6 +24,9 @@
 
 namespace ark::tooling::inspector {
 class EvaluationEngine;
+namespace test {
+class ThreadStateTest;
+} // namespace test
 
 /// @brief Breakpoint without condition, can be set in multiple locations
 class Breakpoint final : public BreakpointBase {
@@ -64,11 +67,18 @@ public:
         return isUrlPattern_;
     }
 
+    bool IsPlain() const override
+    {
+        return true;
+    }
+
 protected:
     void TryResolveImpl(const panda_file::File &file, const panda_file::DebugInfoExtractor *debugInfo,
                         std::unordered_multimap<PtLocation, BreakpointId, HashLocation> &breakpointLocations) override;
 
 private:
+    friend class test::ThreadStateTest;
+
     std::unordered_set<PtLocation, HashLocation> locations_;
     SourceFileFilter sourceFileFilter_;
     int32_t lineNumber_ {0};

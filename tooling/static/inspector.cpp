@@ -537,7 +537,8 @@ void Inspector::RemoveBreakpoint([[maybe_unused]] PtThread thread, BreakpointId 
     breakpointStorage_.RemoveBreakpoint(id);
 }
 
-void Inspector::RemoveBreakpointsByUrl(PtThread thread, const char *url, const SourceFileFilter &sourceFilesFilter)
+void Inspector::RemoveBreakpointsByUrl(PtThread thread, const char *url,
+                                       [[maybe_unused]] const SourceFileFilter &sourceFilesFilter)
 {
     os::memory::ReadLockHolder lock(vmDeathLock_);
     if (UNLIKELY(CheckVmDead())) {
@@ -552,14 +553,14 @@ void Inspector::RemoveBreakpointsByUrl(PtThread thread, const char *url, const S
     if (debuggableThread == nullptr) {
         return;
     }
-    auto pandaFilesPaths = debugInfoCache_.GetPandaFiles(sourceFilesFilter);
 
-    breakpointStorage_.RemoveBreakpoints([this, url, pfs = std::as_const(pandaFilesPaths)](const auto &loc) {
-        for (const auto &pf : pfs) {
-            const char *sourceFile = debugInfoCache_.GetDebugInfo(pf)->GetSourceFile(loc.GetMethodId());
-            return sourceFile && std::strcmp(sourceFile, url) == 0;
+    breakpointStorage_.RemoveBreakpoints([this, url](const auto &loc) {
+        const auto *debugInfo = debugInfoCache_.GetDebugInfoByFilename(loc.GetPandaFile());
+        if (debugInfo == nullptr) {
+            return false;
         }
-        return false;
+        const char *sourceFile = debugInfo->GetSourceFile(loc.GetMethodId());
+        return sourceFile != nullptr && std::strcmp(sourceFile, url) == 0;
     });
 }
 
