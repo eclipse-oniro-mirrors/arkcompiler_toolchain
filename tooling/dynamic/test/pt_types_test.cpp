@@ -1155,7 +1155,11 @@ HWTEST_F_L0(PtTypesTest, InvalidUtf16DescriptionTest)
     // RegExp
     JSHandle<JSHClass> jsRegExpClass = factory->NewEcmaHClass(JSRegExp::SIZE, JSType::JS_REG_EXP);
     JSHandle<JSRegExp> jsRegExp = JSHandle<JSRegExp>::Cast(factory->NewJSObject(jsRegExpClass));
+    jsRegExp->SetByteCodeBuffer(thread, JSTaggedValue::Undefined());
     jsRegExp->SetOriginalSource(thread, invalidStrHandle.GetTaggedValue());
+    jsRegExp->SetOriginalFlags(thread, JSTaggedValue(0));
+    jsRegExp->SetGroupName(thread, JSTaggedValue::Undefined());
+    jsRegExp->SetLength(0);
     JSHandle<JSTaggedValue> jsRegExpHandle = JSHandle<JSTaggedValue>::Cast(jsRegExp);
     Local<RegExpRef> regExpRef = JSNApiHelper::ToLocal<RegExpRef>(jsRegExpHandle);
     std::string regExpDesc = ObjectRemoteObject::DescriptionForObject(ecmaVm, regExpRef, arrayOrContainer);
