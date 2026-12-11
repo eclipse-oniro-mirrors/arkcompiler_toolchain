@@ -42,7 +42,7 @@ void DebuggableThread::BreakOnStart()
 void DebuggableThread::Continue()
 {
     os::memory::LockHolder lock(mutex_);
-    state_.Continue();
+    state_.TryContinue();
     Resume();
 }
 
@@ -289,7 +289,7 @@ void DebuggableThread::Resume()
 bool DebuggableThread::IsPausedByBreakOnStart()
 {
     os::memory::LockHolder lock(mutex_);
-    return state_.IsPaused() && (state_.GetPauseReason() == PauseReason::BREAK_ON_START);
+    return state_.IsPausedByBreakOnStart();
 }
 
 bool DebuggableThread::IsPausedByBreakPoint()

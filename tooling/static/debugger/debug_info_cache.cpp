@@ -585,6 +585,17 @@ const panda_file::DebugInfoExtractor *DebugInfoCache::GetDebugInfo(const panda_f
     return &it->second;
 }
 
+const panda_file::DebugInfoExtractor *DebugInfoCache::GetDebugInfoByFilename(std::string_view filename) const
+{
+    os::memory::LockHolder lock(debugInfosMutex_);
+    for (auto &[file, debugInfo] : debugInfos_) {
+        if (static_cast<std::string_view>(file->GetFilename()) == filename) {
+            return &debugInfo;
+        }
+    }
+    return nullptr;
+}
+
 const char *DebugInfoCache::GetSourceFile(Method *method)
 {
     auto pandaFile = method->GetPandaFile();

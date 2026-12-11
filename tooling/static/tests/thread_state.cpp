@@ -13,16 +13,27 @@
  * limitations under the License.
  */
 
-#include "debugger/thread_state.h"
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "evaluation/evaluation_engine.h"
+#include "include/object_header.h"
+#include "include/runtime_options.h"
+#include "include/typed_value.h"
+#include "libarkbase/os/mutex.h"
+#include "libarkfile/file.h"
 
 #include "gtest/gtest.h"
 
-#include "evaluation/evaluation_engine.h"
-#include "libarkfile/file.h"
-#include "include/object_header.h"
-#include "include/runtime_options.h"
-#include "include/runtime.h"
-#include "include/typed_value.h"
+#include "debugger/breakpoint.h"
+#include "debugger/breakpoint_storage.h"
+#include "debugger/conditional_breakpoint.h"
+#include "debugger/thread_state.h"
 
 // NOLINTBEGIN
 
@@ -53,6 +64,52 @@ protected:
     PtLocation location2 = PtLocation("test.abc", panda_file::File::EntityId(1), 2, 3);
     PtLocation location3 = PtLocation("test.abc", panda_file::File::EntityId(1), 3, 4);
     const char *source = "/test.ets";
+
+    // Injects a resolved plain breakpoint at an exact location (white-box).
+    BreakpointId AddPlainBreakpointAt(const PtLocation &location)
+    {
+        os::memory::WriteLockHolder lock(bpStorage_.lock_);
+        auto id = bpStorage_.nextBreakpointId_++;
+        auto breakpoint = std::make_unique<Breakpoint>(id, SourceFileFilter {}, 1, false);
+        breakpoint->locations_.insert(location);
+        breakpoint->resolved_ = true;  // NOLINT(readability-identifier-naming)
+        bpStorage_.breakpointLocations_.emplace(location, id);
+        bpStorage_.breakpointStorage_.emplace(id, std::move(breakpoint));
+        return id;
+    }
+
+    // Injects a resolved conditional breakpoint at an exact location (white-box).
+    BreakpointId AddConditionalBreakpointAt(const PtLocation &location, const std::string &condition)
+    {
+        os::memory::WriteLockHolder lock(bpStorage_.lock_);
+        auto id = bpStorage_.nextBreakpointId_++;
+        auto breakpoint = std::make_unique<ConditionalBreakpoint>(id, SourceFileFilter {}, 1, &condition);
+        breakpoint->location_ = location;
+        breakpoint->resolved_ = true;  // NOLINT(readability-identifier-naming)
+        bpStorage_.breakpointLocations_.emplace(location, id);
+        bpStorage_.breakpointStorage_.emplace(id, std::move(breakpoint));
+        return id;
+    }
+
+    // Pauses the thread at the given location via the PAUSE step kind.
+    void PauseAt(const PtLocation &location)
+    {
+        state->Pause();
+        state->OnSingleStep(location);
+        ASSERT_TRUE(state->IsPaused());
+    }
+
+    // White-box accessors. TEST_F bodies are members of generated subclasses, so they
+    // cannot use the friendship granted to ThreadStateTest directly; these helpers can.
+    bool HasRecheckLocation() const
+    {
+        return state->recheckLocation_.has_value();
+    }
+
+    bool SnapshotHadPlainBp() const
+    {
+        return state->pausedLocHadPlainBp_;
+    }
 };
 
 TEST_F(ThreadStateTest, BreakOnStart)
@@ -272,6 +329,202 @@ TEST_F(ThreadStateTest, StepIntoDoesNotPauseOnSameLineNumber)
     // A step onto a different line (6) re-enables pausing (location2 not in stepLocations_).
     state->OnSingleStep(location2Line6);
     ASSERT_TRUE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, HasPlainBreakpointAtReturnsTrueForPlainBreakpoint)
+{
+    AddPlainBreakpointAt(location0);
+    EXPECT_TRUE(bpStorage_.HasPlainBreakpointAt(location0));
+    EXPECT_FALSE(bpStorage_.HasPlainBreakpointAt(location1));
+}
+
+TEST_F(ThreadStateTest, HasPlainBreakpointAtReturnsFalseForConditionalBreakpoint)
+{
+    AddConditionalBreakpointAt(location0, "true");
+    EXPECT_FALSE(bpStorage_.HasPlainBreakpointAt(location0));
+}
+
+TEST_F(ThreadStateTest, HasPlainBreakpointAtReturnsFalseWhenBreakpointsInactive)
+{
+    AddPlainBreakpointAt(location0);
+    bpStorage_.SetBreakpointsActive(false);
+    EXPECT_FALSE(bpStorage_.HasPlainBreakpointAt(location0));
+    bpStorage_.SetBreakpointsActive(true);
+    EXPECT_TRUE(bpStorage_.HasPlainBreakpointAt(location0));
+}
+
+TEST_F(ThreadStateTest, HasPlainBreakpointAtIgnoreActiveReturnsTrueWhenInactive)
+{
+    AddPlainBreakpointAt(location0);
+    bpStorage_.SetBreakpointsActive(false);
+    EXPECT_TRUE(bpStorage_.HasPlainBreakpointAt(location0, true));
+    EXPECT_FALSE(bpStorage_.HasPlainBreakpointAt(location0, false));
+    bpStorage_.SetBreakpointsActive(true);
+}
+
+TEST_F(ThreadStateTest, TryContinueResumesWhenNoBreakpointAtPausedLocation)
+{
+    PauseAt(location0);
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, TryContinueDoesNotSwallowWhenPlainBreakpointExistedBeforePause)
+{
+    AddPlainBreakpointAt(location0);
+    PauseAt(location0);  // pauses via HandleBreakpointHit, snapshot records hadPlainBp = true
+    ASSERT_EQ(state->GetPauseReason(), PauseReason::OTHER);
+
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, TryContinueSwallowIsOneShotAndRecoversOnNewPauseCycle)
+{
+    PauseAt(location0);
+    auto id = AddPlainBreakpointAt(location0);
+    ASSERT_FALSE(state->TryContinue());
+    // Breakpoint still present: not swallowed a second time.
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+
+    // New pause cycle without breakpoints restores the recheck capability.
+    bpStorage_.RemoveBreakpoint(id);
+    PauseAt(location0);
+    AddPlainBreakpointAt(location0);
+    ASSERT_FALSE(state->TryContinue());
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, TryContinueDoesNotSwallowForConditionalBreakpoint)
+{
+    PauseAt(location0);
+    AddConditionalBreakpointAt(location0, "true");
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, TryContinueDoesNotSwallowWhenSkipAllPauses)
+{
+    PauseAt(location0);
+    AddPlainBreakpointAt(location0);
+    state->SetSkipAllPauses(true);
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+    state->SetSkipAllPauses(false);
+}
+
+TEST_F(ThreadStateTest, TryContinueDoesNotSwallowWhenBreakpointsInactive)
+{
+    PauseAt(location0);
+    AddPlainBreakpointAt(location0);
+    bpStorage_.SetBreakpointsActive(false);
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+    bpStorage_.SetBreakpointsActive(true);
+}
+
+TEST_F(ThreadStateTest, ResetAndResumeMethodsClearPausedLocation)
+{
+    PauseAt(location0);
+    AddPlainBreakpointAt(location0);
+    ASSERT_TRUE(HasRecheckLocation());
+    state->Reset();
+    ASSERT_FALSE(HasRecheckLocation());
+    ASSERT_FALSE(SnapshotHadPlainBp());
+    // No swallow after Reset even with a matching breakpoint registered.
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+
+    std::unordered_set<PtLocation, HashLocation> locs = {location2};
+    PauseAt(location1);
+    ASSERT_TRUE(HasRecheckLocation());
+    state->ContinueTo(locs);
+    ASSERT_FALSE(HasRecheckLocation());
+
+    PauseAt(location1);
+    state->StepInto(locs);
+    ASSERT_FALSE(HasRecheckLocation());
+
+    PauseAt(location1);
+    state->StepOver(locs);
+    ASSERT_FALSE(HasRecheckLocation());
+
+    PauseAt(location1);
+    state->StepOut();
+    ASSERT_FALSE(HasRecheckLocation());
+
+    PauseAt(location1);
+    state->Continue();
+    ASSERT_FALSE(HasRecheckLocation());
+}
+
+TEST_F(ThreadStateTest, PureBreakOnStartPauseSetsRoutingFlag)
+{
+    state->BreakOnStart();
+    state->OnSingleStep(fake);
+    ASSERT_TRUE(state->IsPaused());
+    ASSERT_TRUE(state->IsPausedByBreakOnStart());
+}
+
+TEST_F(ThreadStateTest, BreakOnStartCollisionBranchIsNotBreakOnStartPause)
+{
+    AddPlainBreakpointAt(location0);
+    state->BreakOnStart();
+    state->OnSingleStep(location0);
+    ASSERT_TRUE(state->IsPaused());
+    ASSERT_EQ(state->GetPauseReason(), PauseReason::OTHER);
+    ASSERT_FALSE(state->IsPausedByBreakOnStart());
+}
+
+TEST_F(ThreadStateTest, SwallowedResumeKeepsBreakOnStartRouting)
+{
+    state->BreakOnStart();
+    state->OnSingleStep(location0);
+    ASSERT_TRUE(state->IsPaused());
+    ASSERT_EQ(state->GetPauseReason(), PauseReason::BREAK_ON_START);
+    ASSERT_TRUE(state->IsPausedByBreakOnStart());
+
+    AddPlainBreakpointAt(location0);
+
+    ASSERT_FALSE(state->TryContinue());
+    ASSERT_TRUE(state->IsPaused());
+    ASSERT_EQ(state->GetPauseReason(), PauseReason::OTHER);
+    ASSERT_TRUE(state->IsPausedByBreakOnStart());
+
+    // Second continue actually resumes and clears the routing flag.
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
+    ASSERT_FALSE(state->IsPausedByBreakOnStart());
+}
+
+TEST_F(ThreadStateTest, PauseStepIsNotBreakOnStartPause)
+{
+    PauseAt(location0);
+    ASSERT_TRUE(state->IsPaused());
+    ASSERT_FALSE(state->IsPausedByBreakOnStart());
+}
+
+TEST_F(ThreadStateTest, ResetClearsBreakOnStartRouting)
+{
+    state->BreakOnStart();
+    state->OnSingleStep(location0);
+    ASSERT_TRUE(state->IsPausedByBreakOnStart());
+    state->Reset();
+    ASSERT_FALSE(state->IsPausedByBreakOnStart());
+}
+
+TEST_F(ThreadStateTest, SnapshotIgnoresActiveSwitchForPreExistingBreakpoint)
+{
+    AddPlainBreakpointAt(location0);
+    bpStorage_.SetBreakpointsActive(false);
+    PauseAt(location0);
+    ASSERT_TRUE(SnapshotHadPlainBp());
+
+    bpStorage_.SetBreakpointsActive(true);
+    ASSERT_TRUE(state->TryContinue());
+    ASSERT_FALSE(state->IsPaused());
 }
 
 }  // namespace ark::tooling::inspector::test

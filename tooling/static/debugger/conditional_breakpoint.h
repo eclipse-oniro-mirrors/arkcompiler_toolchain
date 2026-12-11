@@ -24,6 +24,9 @@
 
 namespace ark::tooling::inspector {
 class EvaluationEngine;
+namespace test {
+class ThreadStateTest;
+} // namespace test
 
 /// @brief Conditional breakpoint, allows only one location, condition is evaluated on breakpoint hit
 class ConditionalBreakpoint final : public BreakpointBase {
@@ -60,6 +63,8 @@ protected:
                         std::unordered_multimap<PtLocation, BreakpointId, HashLocation> &breakpointLocations) override;
 
 private:
+    friend class test::ThreadStateTest;
+
     std::optional<PtLocation> location_;
     SourceFileFilter sourceFileFilter_;
     int32_t lineNumber_ {0};

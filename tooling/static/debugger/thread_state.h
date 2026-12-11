@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -32,6 +33,10 @@
 #include "types/pause_on_exceptions_state.h"
 
 namespace ark::tooling::inspector {
+
+namespace test {
+class ThreadStateTest;
+} // namespace test
 
 // Sentinel line number values used by OnSingleStep.
 // OnSingleStep never pauses on a location whose line number is not positive;
@@ -59,11 +64,17 @@ public:
         return paused_;
     }
 
+    bool IsPausedByBreakOnStart() const
+    {
+        return paused_ && pausedByBreakOnStart_;
+    }
+
     std::vector<BreakpointId> GetBreakpointsByLocation(const PtLocation &location) const;
 
     void Reset();
     void BreakOnStart();
     void Continue();
+    bool TryContinue();
     void ContinueTo(std::unordered_set<PtLocation, HashLocation> locations);
     void StepInto(std::unordered_set<PtLocation, HashLocation> locations);
     void StepOver(std::unordered_set<PtLocation, HashLocation> locations);
@@ -116,6 +127,8 @@ private:
 private:
     bool ShouldStopAtBreakpoint(const PtLocation &location);
 
+    void RecordPausedLocation(const PtLocation &location);
+
     // Helpers for OnSingleStep. Each returns true when it has fully decided the pause
     // state for this step and the caller should return immediately.
     bool HandleBreakOnStart(const PtLocation &location);
@@ -125,6 +138,8 @@ private:
     void UpdateLineNumber(int32_t lineNumber);
 
 private:
+    friend class test::ThreadStateTest;
+
     StepKind stepKind_ {StepKind::NONE};
 
     // The set of locations has different semantics for various kinds of stepping:
@@ -144,10 +159,14 @@ private:
     bool skipAllPauses_ {false};
     bool breakOnStart_ {false};
     PauseReason pauseReason_ {PauseReason::OTHER};
+    bool pausedByBreakOnStart_ {false};
 
     // Source line number seen on the most recent single step. Used by STEP_INTO to
     // avoid pausing again when the new location is still on the same source line.
     int32_t lastLineNumber_ {0};
+
+    std::optional<PtLocation> recheckLocation_;
+    bool pausedLocHadPlainBp_ {false};
 };
 }  // namespace ark::tooling::inspector
 
