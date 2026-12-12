@@ -32,7 +32,7 @@
 | `StartDebugForSocketpair`、`InitializeDebuggerForSocketpair` | 开启混合模式后，缺少 sessionId 时走动态端，空串或数字字符串走静态端，非法字符串被丢弃。停止会话时使用匹配的模式。 |
 | `debuggerPostTask_` | 先检查 DispatchStatus，再唤醒调试线程。socketpair 路径通过 GetThreadOrTaskId 校验线程或 FFRT 任务身份。 |
 | `StartServerForSocketPair` | 共用一个 ConnectServer。ConnectRequest 校验请求再交给 ArkUI、WMS、仓颉、性能采样或录制回调。调整注册时检查回调重置顺序。 |
-| `LibraryLoader`、`init_static.cpp` | 动态端 g_handle 属于加载线程，解析出的函数指针进程共享。静态端 g_debuggerHandle 为全局句柄，访问时须遵循既有同步约定。 |
+| `LibraryLoader`、`init_static.cpp` | 动态端 g_handle 属于加载线程，解析出的函数指针进程共享。`ResetServiceLocked(isCloseHandle=true)` 与 `StopDebug` 关闭 g_handle 时必须同步置 `g_hasArkFuncsInited=false`，保证同进程可重新加载初始化。静态端 g_debuggerHandle 为全局句柄，访问时须遵循既有同步约定。 |
 
 GetJsBacktrace 和 OperateJsDebugMessage 的失败路径可返回空字符串字面量。成功时动态端使用 new char[]，静态端使用 malloc。V1 的 DebugResponse 未记录分配方式，调用方必须先明确来源和释放约定，避免统一调用 free。修改并发路径前核对 g_mutex、g_sendMutex、g_connectMutex 和 wsMutex_ 的归属。
 
@@ -45,6 +45,7 @@ GetJsBacktrace 和 OperateJsDebugMessage 的失败路径可返回空字符串字
 ### 4.1 禁止项（Do not）
 
 - ❌ 不要在调试线程中调用 StopDebug。
+- ❌ 不要关闭 g_handle 后不重置 g_hasArkFuncsInited——同进程二次初始化会跳过加载，函数指针指向已卸载库（host UT 多套件连跑即触发）。
 
 ### 4.2 需确认项（Ask before）
 
@@ -89,3 +90,4 @@ python ark.py x64.release ut
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |
+| 1.1 | 2026-12-09 | 复核 PR !1440：补充关闭 g_handle 须重置 g_hasArkFuncsInited 的契约与禁止项。 |

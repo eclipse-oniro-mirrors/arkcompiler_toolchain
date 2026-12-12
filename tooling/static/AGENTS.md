@@ -53,7 +53,7 @@
 
 ## 5. 验证与完成标准
 
-tests/ 的 debug_info_cache、inspector_server、object_repository、thread_state 等用例由 tests/BUILD.gn 组织；arkinspector_tests 是测试构建目标，运行结果另行记录。
+tests/ 的 debug_info_cache、inspector_server、object_repository、thread_state 等用例由 tests/BUILD.gn 组织；arkinspector_tests 是测试构建目标，运行结果另行记录。async-stack E2E 用例（tests/inspector_server.cpp 的 DISABLED_InspectorAsyncStackE2ETest，当前整体禁用）构造 InspectorServer 前须先 `ASSERT_EQ(Runtime::GetCurrent()->GetTools().AttachDebugSession(), DebugSessionAttachErrorCode::OK)`，否则异步栈快照路径未挂接调试会话；重新启用时保留该断言。
 
 在 OpenHarmony 源码根目录执行
 
@@ -83,3 +83,4 @@ prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 arkcomp
 |---|---|---|
 | 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |
 | 1.1 | 2026-12-09 | 补充 resume 复查（TryContinue/HasPlainBreakpointAt）机制路由，同步 SDD。 |
+| 1.2 | 2026-12-09 | 复核 PR !1440：补充 async-stack E2E 用例先 AttachDebugSession 的惯例。 |

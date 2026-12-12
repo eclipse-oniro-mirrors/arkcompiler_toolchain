@@ -49,7 +49,7 @@
 
 ## 5. 验证与完成标准
 
-test/ 下的 websocket_test.cpp、frame_builder_test.cpp、http_decoder_test.cpp、web_socket_frame_test.cpp 分别检查连接、组帧、HTTP 解码和帧结构。
+test/ 下的 websocket_test.cpp、frame_builder_test.cpp、http_decoder_test.cpp、web_socket_frame_test.cpp 分别检查连接、组帧、HTTP 解码和帧结构。fork 类用例的父进程分支须 `waitpid` 回收子进程并断言其退出状态，再 `Close()` server socket（参照 websocket_test.cpp 的 ServerAbnormalTest），避免僵尸进程与句柄泄漏影响 host UT 连跑。
 
 在 OpenHarmony 源码根目录执行
 
@@ -86,3 +86,4 @@ python ark.py x64.release ut
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |
+| 1.1 | 2026-12-09 | 复核 PR !1440：补充 fork 类用例 waitpid 回收与 Close 的 host UT 惯例。 |

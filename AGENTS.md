@@ -36,7 +36,7 @@ Tooling 层 (tooling/)
 | [tooling/hybrid_step/](tooling/hybrid_step/frame_info_extractor.cpp) | 混合步进、跨运行时帧提取 | 🔴 帧类型与 VM 决定 provider 的选择 |
 | [common/](common/log_wrapper.h) | 日志封装与公共宏，改宏时查调用方和 common/BUILD.gn | 🟡 多个组件共享接口 |
 | [platform/](platform/file.h) | 以 file.h 为接口，对照 unix/file.cpp 与 windows/file.cpp 修改并分别验证 | 🟡 单平台构建无法覆盖另一实现 |
-| [test/](test/test_helper.gni) | ut 单测、autotest 自动化、fuzztest 模糊测试、resource 测试输入；从对应 BUILD.gn 查注册关系 | 🟡 资源或目标漏接会遗漏回归 |
+| [test/](test/test_helper.gni) | ut 单测、autotest 自动化、fuzztest 模糊测试、resource 测试输入；从对应 BUILD.gn 查注册关系。`run_with_qemu` 默认 false，`host_unittest_action` 在全量 OHOS 构建（非仅 standalone）也生成 `*ActionWithoutQemu`；其 LD_LIBRARY_PATH 已含 arkui/napi 与 hmosbundlemanager/zlib_override | 🟡 资源或目标漏接会遗漏回归 |
 | [adapter/](adapter/BUILD.gn) | 按模拟器或预览器检查 copy_simulator_debug、copy_previewer_debug 的输入与输出 | 🟡 复制规则决定调试产物的交付位置 |
 | BUILD.gn、bundle.json、toolchain.gni、toolchain_config.gni | 部件依赖、目标及构建选项 | 🔴 影响主机或设备产物 |
 | docs/、figures/ | 调试文档与图示 | 🟢 修改后检查链接与源码对应关系 |
@@ -127,6 +127,7 @@ Tooling 层 (tooling/)
 4. Inspector 层 g_inspectors 按 VM 指针 1:1 映射——同一 VM 不可创建两个 Inspector。
 5. WebSocket 的 AcceptNewConnection() 不可与自身、SendReply() 或 Decode() 并发调用。调用方须同步接入与收发，避免连接 fd 竞态。
 6. 混合帧提取由 FrameInfoExtractor 串行保护 provider 注册、注销与提取。静态帧使用单个 staticProvider_，动态帧按 VM 查找，UnregisterProvider 只删除该 VM 的动态条目。提取时先写入 isStaticFrame；缺少 provider 时设置 hasInfo=false 并返回 false。修改后验证静态帧、两个不同 VM 的动态帧和注销后的查询。
+7. Inspector 关闭动态库句柄必须同步重置初始化标志——`ResetServiceLocked(isCloseHandle=true)` 与 `StopDebug` 在 `CloseHandle(g_handle)` 后置 `g_hasArkFuncsInited=false`；否则同进程二次初始化（host UT 多套件连跑）会跳过加载，进程级函数指针指向已卸载库。详见 [Inspector-Subsystem.md](docs/knowledge/Inspector-Subsystem.md)。
 
 ### 4.4 不要做（Do not）
 
@@ -139,6 +140,7 @@ Tooling 层 (tooling/)
 - ❌ 不要引入新第三方依赖未经评审
 - ❌ 不要改 CDP 协议响应格式或 JRPC 错误码结构而不确认 IDE 侧兼容性
 - ❌ 不要从 debug 线程自身调用 StopDebug()——会 pthread_join 自身导致死锁
+- ❌ 不要关闭 g_handle 后只置空句柄而不重置 g_hasArkFuncsInited——同进程再次 StartDebug 会跳过初始化，函数指针悬空（host UT 连跑即触发）
 - ❌ 不要无条件释放 GetJsBacktrace/OperateJsDebugMessage 的返回值；先按 [Inspector 指南](inspector/AGENTS.md) 确认返回路径和分配方式。
 
 ## 5. 验证闭环
@@ -187,3 +189,4 @@ Tooling 层 (tooling/)
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0 | 2026-11-24 | 完善目录风险、任务路由和编辑约束，补充混合调试入口与验证方法。 |
+| 1.1 | 2026-12-09 | 补充 g_hasArkFuncsInited 重置不变式与禁止项、test_helper.gni 的 run_with_qemu 语义。 |
