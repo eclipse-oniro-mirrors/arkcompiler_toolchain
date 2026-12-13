@@ -308,8 +308,12 @@ ErrCode CliCommand::CpuProfileCommand(const std::string &cmd)
         return ErrCode::ERR_OK;
     }
     if (cmd == "cpuprofile-setSamplingInterval") {
+        if (argList.empty()) {
+            std::cout << "This command requires a sampling interval parameter" << std::endl;
+            return ErrCode::ERR_FAIL;
+        }
         std::cout << "exe success, cmd is " << cmd << std::endl;
-        profilerClient.SetSamplingInterval(std::atoi(GetArgList()[0].c_str()));
+        profilerClient.SetSamplingInterval(std::atoi(argList[0].c_str()));
     }
     if (cmd == "cpuprofile-stop" && GetArgList().size() == 1) {
         pro.SetAddress(GetArgList()[0]);
