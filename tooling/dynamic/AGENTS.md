@@ -72,7 +72,7 @@ prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 \
 prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain:ark_toolchain_dynamic_host_packages'
 ```
 
-主机套件分别覆盖核心调试（DebuggerTest）、入口（DebuggerEntryTest）、C 解释器（DebuggerCInterpTest）及两种客户端（DebuggerClientTest、DebuggerCIntClientTest）。
+主机套件分别覆盖核心调试（DebuggerTest）、入口（DebuggerEntryTest）、C 解释器（DebuggerCInterpTest）及两种客户端（DebuggerClientTest、DebuggerCIntClientTest）。client 类 UT 的 fork 子进程建会话使用 test/client_utils/test_util.cpp 的 `CreateSessionWithRetry`（先等待 debugger 就绪，失败按间隔重试），不得改回单次失败即 FATAL——host 侧调试器就绪时序不稳定。
 
 在已配置的 ark_standalone_build 根目录执行
 
@@ -98,3 +98,4 @@ python ark.py x64.release ut
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0 | 2026-11-24 | 统一中文指南，补充模块风险、修改约束、知识路由与主机单测入口。 |
+| 1.1 | 2026-12-09 | 复核 PR !1440：补充 client 类 UT 建会话重试（CreateSessionWithRetry）惯例。 |
