@@ -71,6 +71,7 @@ void InputOnMessage(uv_async_t *handle)
     }
     std::string inputStr = std::string(msg);
     free(msg);
+    handle->data = nullptr;
 
     std::vector<std::string> cliCmdStr = Utils::SplitString(inputStr, " ");
     if (cliCmdStr.empty()) {

@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -49,7 +49,7 @@ std::pair<std::size_t, bool> PtBase64::Decode(void *output, const char *input, s
 
     auto *src = reinterpret_cast<unsigned char const *>(input);
     char *dest = static_cast<char *>(output);
-    char base64Chars[ENCODED_GROUP_BYTES];
+    char base64Chars[ENCODED_GROUP_BYTES] = {};
     int8_t i = 0;
     while (len-- && *src != '=') {
         auto v = DECODE_TABLE[*src];
