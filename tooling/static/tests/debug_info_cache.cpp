@@ -457,7 +457,7 @@ TEST_F(DebugInfoCacheTest, GetSourceLocation)
 
 TEST_F(DebugInfoCacheTest, GetLocationLineNumber)
 {
-    auto line = [this](uint32_t offset) {
+    auto line = [](uint32_t offset) {
         return cache.GetLocationLineNumber(methodFoo, PtLocation(ASM_FILE_NAME, methodFoo->GetFileId(), offset));
     };
 

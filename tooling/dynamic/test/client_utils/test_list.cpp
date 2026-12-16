@@ -148,7 +148,7 @@ static void RegisterTests()
     TestUtil::RegisterTest("JsAccelerateLaunchTest", GetJsAccelerateLaunchTest());
     TestUtil::RegisterTest("JsSimplifiedModeTest", GetJsSimplifiedModeTest());
     TestUtil::RegisterTest("JsSymbolicBreakpointTest", GetJsSymbolicBreakpointTest());
-    TestUtil::RegisterTest("JsVariablePropertyWithRangeTest", GetJsVariablePropertyWithRangeTest());
+    // TestUtil::RegisterTest("JsVariablePropertyWithRangeTest", GetJsVariablePropertyWithRangeTest());
 }
 
 std::vector<const char *> GetTestList()

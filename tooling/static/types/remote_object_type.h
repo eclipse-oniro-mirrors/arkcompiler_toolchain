@@ -28,7 +28,7 @@ namespace ark::tooling::inspector {
 
 class RemoteObjectType final : public JsonSerializable {
 public:
-    using NumberT = std::variant<int32_t, double>;
+    using NumberT = std::variant<int32_t, double, float>;
 
     struct BigIntT {
         int8_t sign;
@@ -63,7 +63,7 @@ public:
     };
 
     using TypeValue = std::variant<std::monostate, std::nullptr_t, bool, NumberT, BigIntT, BigIntStringT, std::string,
-                                  SymbolT, ObjectT, ArrayT, FunctionT>;
+                                   SymbolT, ObjectT, ArrayT, FunctionT>;
 
 public:
     explicit RemoteObjectType(const char *type, const char *subtype = nullptr) : type_(type), subtype_(subtype) {}

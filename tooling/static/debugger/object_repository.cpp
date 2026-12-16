@@ -145,7 +145,8 @@ std::vector<PropertyDescriptor> ObjectRepository::GetProperties(RemoteObjectId i
     ASSERT(ManagedThread::GetCurrent()->GetMutatorLock()->HasLock());
 
     auto properties = GetProperties(id);
-
+    // disable object preview for now, this params should be false by default from IDE
+    generatePreview = false;
     if (generatePreview) {
         for (auto &property : properties) {
             if (property.IsAccessor()) {
@@ -215,10 +216,6 @@ RemoteObject ObjectRepository::CreateObject(ObjectHeader *object)
 
     if (auto bigintStr = extension_->GetAsBigIntString(object)) {
         return RemoteObject::BigIntString(*bigintStr);
-    }
-
-    if (auto boxedValue = extension_->GetBoxedPrimitiveValue(object)) {
-        return CreateObject(*boxedValue);
     }
 
     // Language-specific null/undefined singletons (e.g. ETS NullValue) should

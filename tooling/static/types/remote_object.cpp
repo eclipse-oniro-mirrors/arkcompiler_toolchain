@@ -151,8 +151,12 @@ void RemoteObject::Serialize(JsonObjectBuilder &builder) const
     } else if (auto number = std::get_if<RemoteObjectType::NumberT>(&value_)) {
         if (auto integer = std::get_if<int32_t>(number)) {
             builder.AddProperty("value", *integer);
-        } else if (auto floatingPoint = std::get_if<double>(number)) {
-            builder.AddProperty("value", *floatingPoint);
+        } else if (auto doubleValue = std::get_if<double>(number)) {
+            builder.AddProperty("value", *doubleValue);
+            builder.AddProperty("description", ShortestDecimalString(*doubleValue));
+        } else if (auto floatValue = std::get_if<float>(number)) {
+            builder.AddProperty("value", *floatValue);
+            builder.AddProperty("description", ShortestDecimalString(*floatValue));
         } else {
             UNREACHABLE();
         }

@@ -24,6 +24,7 @@ libarkinspector_test_sources = [
   "inspector_server.cpp",
   "json_object_matcher.cpp",
   "object_repository.cpp",
+  "server_endpoint_base_test.cpp",
   "profiler_api_test.cpp",
   "session_manager.cpp",
   "source_manager.cpp",

@@ -86,7 +86,7 @@ public:
     void OnException(bool uncaught);
     void OnFramePop();
     bool OnMethodEntry();
-    void OnSingleStep(const PtLocation &location);
+    void OnSingleStep(const PtLocation &location, const char *sourceFile);
 
     PauseReason GetPauseReason() const
     {
@@ -126,6 +126,7 @@ private:
 
 private:
     bool ShouldStopAtBreakpoint(const PtLocation &location);
+    bool IsUserSourceFile(std::string_view file);
 
     void RecordPausedLocation(const PtLocation &location);
 
@@ -134,7 +135,7 @@ private:
     bool HandleBreakOnStart(const PtLocation &location);
     bool HandleDynamicToStatic(int32_t lineNumber);
     bool HandleBreakpointHit(const PtLocation &location);
-    void HandleStep(const PtLocation &location);
+    void HandleStep(const PtLocation &location, const char *sourceFile);
     void UpdateLineNumber(int32_t lineNumber);
 
 private:

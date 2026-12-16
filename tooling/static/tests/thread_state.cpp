@@ -64,6 +64,7 @@ protected:
     PtLocation location2 = PtLocation("test.abc", panda_file::File::EntityId(1), 2, 3);
     PtLocation location3 = PtLocation("test.abc", panda_file::File::EntityId(1), 3, 4);
     const char *source = "/test.ets";
+    const char *nonUserFile = "/non-user-file.abc:4884";
 
     // Injects a resolved plain breakpoint at an exact location (white-box).
     BreakpointId AddPlainBreakpointAt(const PtLocation &location)
@@ -95,7 +96,7 @@ protected:
     void PauseAt(const PtLocation &location)
     {
         state->Pause();
-        state->OnSingleStep(location);
+        state->OnSingleStep(location, source);
         ASSERT_TRUE(state->IsPaused());
     }
 
@@ -115,34 +116,34 @@ protected:
 TEST_F(ThreadStateTest, BreakOnStart)
 {
     ASSERT_FALSE(state->IsPaused());
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_FALSE(state->IsPaused());
 
     state->BreakOnStart();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, PauseAndContinue)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_TRUE(state->IsPaused());
     state->Continue();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_FALSE(state->IsPaused());
 
     state->Pause();
     ASSERT_FALSE(state->IsPaused());
     state->Continue();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_FALSE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, StepInto)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
 
     std::unordered_set<PtLocation, HashLocation> locs;
     locs.insert(location1);
@@ -150,16 +151,46 @@ TEST_F(ThreadStateTest, StepInto)
 
     ASSERT_TRUE(state->IsPaused());
     state->StepInto(locs);
-    state->OnSingleStep(location2);
+    state->OnSingleStep(location2, source);
     ASSERT_FALSE(state->IsPaused());
-    state->OnSingleStep(location3);
+    state->OnSingleStep(location3, source);
+    ASSERT_TRUE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, StepIntoWithFiltering)
+{
+    // break on start
+    state->BreakOnStart();
+    state->Pause();
+    // testing non-user file
+    state->OnSingleStep(fake, nonUserFile);
+    ASSERT_TRUE(state->IsPaused());
+
+    std::unordered_set<PtLocation, HashLocation> locs;
+    locs.insert(location1);
+    locs.insert(location2);
+    locs.insert(location3);
+
+    // paused again
+    state->Continue();
+    state->Pause();
+    state->OnSingleStep(fake, source);
+    ASSERT_TRUE(state->IsPaused());
+
+    // skip 2 pos and paused on location 0
+    state->StepInto(locs);
+    state->OnSingleStep(location2, source);
+    ASSERT_FALSE(state->IsPaused());
+    state->OnSingleStep(location3, source);
+    ASSERT_FALSE(state->IsPaused());
+    state->OnSingleStep(location0, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, ContinueTo)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
 
     std::unordered_set<PtLocation, HashLocation> locs;
     locs.insert(location1);
@@ -167,34 +198,34 @@ TEST_F(ThreadStateTest, ContinueTo)
 
     ASSERT_TRUE(state->IsPaused());
     state->ContinueTo(locs);
-    state->OnSingleStep(location0);
+    state->OnSingleStep(location0, source);
     ASSERT_FALSE(state->IsPaused());
-    state->OnSingleStep(location1);
+    state->OnSingleStep(location1, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, StepOut)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
 
     ASSERT_TRUE(state->IsPaused());
     state->StepOut();
-    state->OnSingleStep(location0);
+    state->OnSingleStep(location0, source);
     ASSERT_FALSE(state->IsPaused());
-    state->OnSingleStep(location1);
+    state->OnSingleStep(location1, source);
     ASSERT_FALSE(state->IsPaused());
-    state->OnSingleStep(location2);
+    state->OnSingleStep(location2, source);
     ASSERT_FALSE(state->IsPaused());
     state->OnFramePop();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, StepOver)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
 
     std::unordered_set<PtLocation, HashLocation> locs;
     locs.insert(location1);
@@ -202,16 +233,16 @@ TEST_F(ThreadStateTest, StepOver)
 
     ASSERT_TRUE(state->IsPaused());
     state->StepOver(locs);
-    state->OnSingleStep(location1);
+    state->OnSingleStep(location1, source);
     ASSERT_FALSE(state->IsPaused());
     state->OnMethodEntry();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_FALSE(state->IsPaused());
     state->OnFramePop();
-    state->OnSingleStep(location2);
+    state->OnSingleStep(location2, source);
     ASSERT_FALSE(state->IsPaused());
     state->OnFramePop();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
@@ -256,24 +287,24 @@ TEST_F(ThreadStateTest, OnSingleStepPausesOnNonPositiveLineNumber)
     PtLocation unknownLocation = PtLocation("test.abc", panda_file::File::EntityId(1), 0, UNKNOWN_LINE_NUMBER);
 
     state->Pause();
-    state->OnSingleStep(skipLocation);
+    state->OnSingleStep(skipLocation, source);
     ASSERT_TRUE(state->IsPaused());
 
     state->Continue();
     state->Pause();
-    state->OnSingleStep(unknownLocation);
+    state->OnSingleStep(unknownLocation, source);
     ASSERT_TRUE(state->IsPaused());
 
     state->Continue();
     state->BreakOnStart();
-    state->OnSingleStep(unknownLocation);
+    state->OnSingleStep(unknownLocation, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, UpdateLineNumberIgnoresSkipLineNumber)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_TRUE(state->IsPaused());
 
     std::unordered_set<PtLocation, HashLocation> locs;
@@ -286,26 +317,26 @@ TEST_F(ThreadStateTest, UpdateLineNumberIgnoresSkipLineNumber)
     PtLocation location2Line5 = PtLocation("test.abc", panda_file::File::EntityId(1), 2, SOURCE_LINE);
 
     // Step onto line 5 (in stepLocations_): keeps stepping and records lastLineNumber_ = 5.
-    state->OnSingleStep(location1Line5);
+    state->OnSingleStep(location1Line5, source);
     ASSERT_FALSE(state->IsPaused());
 
     // The static cctor step carries SKIP_LINE_NUMBER and stays in stepLocations_, so it keeps
     // stepping; the guard keeps lastLineNumber_ = 5 instead of overwriting it with SKIP_LINE_NUMBER.
     locs.insert(cctorSkipLine);
     state->StepInto(locs);
-    state->OnSingleStep(cctorSkipLine);
+    state->OnSingleStep(cctorSkipLine, source);
     ASSERT_FALSE(state->IsPaused());
 
     // Returning to the same source line (dynamic->static->dynamic round trip) is still
     // suppressed by the same-line guard, even outside stepLocations_.
-    state->OnSingleStep(location2Line5);
+    state->OnSingleStep(location2Line5, source);
     ASSERT_FALSE(state->IsPaused());
 }
 
 TEST_F(ThreadStateTest, StepIntoDoesNotPauseOnSameLineNumber)
 {
     state->Pause();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
 
     std::unordered_set<PtLocation, HashLocation> locs;
     locs.insert(location1);
@@ -319,15 +350,15 @@ TEST_F(ThreadStateTest, StepIntoDoesNotPauseOnSameLineNumber)
 
     // Stepping to location1 (in stepLocations_) on line 5 does not pause, but records
     // lastLineNumber_ = 5.
-    state->OnSingleStep(location1Line5);
+    state->OnSingleStep(location1Line5, source);
     ASSERT_FALSE(state->IsPaused());
 
     // A subsequent step to another location still on line 5 is suppressed by the same-line guard.
-    state->OnSingleStep(location2Line5);
+    state->OnSingleStep(location2Line5, source);
     ASSERT_FALSE(state->IsPaused());
 
     // A step onto a different line (6) re-enables pausing (location2 not in stepLocations_).
-    state->OnSingleStep(location2Line6);
+    state->OnSingleStep(location2Line6, source);
     ASSERT_TRUE(state->IsPaused());
 }
 
@@ -463,7 +494,7 @@ TEST_F(ThreadStateTest, ResetAndResumeMethodsClearPausedLocation)
 TEST_F(ThreadStateTest, PureBreakOnStartPauseSetsRoutingFlag)
 {
     state->BreakOnStart();
-    state->OnSingleStep(fake);
+    state->OnSingleStep(fake, source);
     ASSERT_TRUE(state->IsPaused());
     ASSERT_TRUE(state->IsPausedByBreakOnStart());
 }
@@ -472,7 +503,7 @@ TEST_F(ThreadStateTest, BreakOnStartCollisionBranchIsNotBreakOnStartPause)
 {
     AddPlainBreakpointAt(location0);
     state->BreakOnStart();
-    state->OnSingleStep(location0);
+    state->OnSingleStep(location0, source);
     ASSERT_TRUE(state->IsPaused());
     ASSERT_EQ(state->GetPauseReason(), PauseReason::OTHER);
     ASSERT_FALSE(state->IsPausedByBreakOnStart());
@@ -481,7 +512,7 @@ TEST_F(ThreadStateTest, BreakOnStartCollisionBranchIsNotBreakOnStartPause)
 TEST_F(ThreadStateTest, SwallowedResumeKeepsBreakOnStartRouting)
 {
     state->BreakOnStart();
-    state->OnSingleStep(location0);
+    state->OnSingleStep(location0, source);
     ASSERT_TRUE(state->IsPaused());
     ASSERT_EQ(state->GetPauseReason(), PauseReason::BREAK_ON_START);
     ASSERT_TRUE(state->IsPausedByBreakOnStart());
@@ -509,7 +540,7 @@ TEST_F(ThreadStateTest, PauseStepIsNotBreakOnStartPause)
 TEST_F(ThreadStateTest, ResetClearsBreakOnStartRouting)
 {
     state->BreakOnStart();
-    state->OnSingleStep(location0);
+    state->OnSingleStep(location0, source);
     ASSERT_TRUE(state->IsPausedByBreakOnStart());
     state->Reset();
     ASSERT_FALSE(state->IsPausedByBreakOnStart());

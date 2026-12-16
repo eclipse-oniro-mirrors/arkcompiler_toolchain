@@ -62,6 +62,7 @@ protected:
         RuntimeOptions options;
         options.SetShouldInitializeIntrinsics(false);
         options.SetShouldLoadBootPandaFiles(false);
+        options.SetSamplingProfilerCreate(true);
         Runtime::Create(options);
         // The debug session is created lazily and asserts debug mode, enable it first.
         Runtime::GetCurrent()->SetDebugMode(true);
