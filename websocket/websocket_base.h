@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -124,6 +124,23 @@ protected:
      * @returns zero on success, `-1` otherwise.
      */
     static int ShutdownSocket(int32_t fd);
+
+    /**
+     * @brief Retrieve the error code of the last failed socket call.
+     * Winsock reports failures through `WSAGetLastError` and leaves `errno` untouched,
+     * so the source of the code depends on the platform.
+     * @returns platform-specific error code of the most recent socket failure.
+     */
+    static int GetSocketError();
+
+    /**
+     * @brief Tell whether a socket error means the call should be retried.
+     * The codes reported for an interrupted or would-block call depend on the
+     * platform, so the comparison is kept next to `GetSocketError`.
+     * @param err error code returned by `GetSocketError`.
+     * @returns true when the failed call can be attempted again.
+     */
+    static bool IsRetryableSocketError(int err);
 
     /**
      * @brief Close the connection socket.

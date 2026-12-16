@@ -14,6 +14,7 @@
  */
 
 #include <arpa/inet.h>
+#include <climits>
 #include <csignal>
 #include <fcntl.h>
 #include <securec.h>
@@ -62,6 +63,9 @@ public:
     static constexpr char QUIT[]            = "quit";
     static constexpr char PING[]            = "ping";
     static constexpr int TCP_PORT           = 9230;
+    static constexpr uint32_t timeoutSeconds = 5;
+    static constexpr int portOffsetFdFail = 7;
+    static constexpr rlim_t exhaustedFdLimit = 2;
     static const std::string LONG_MSG;
     static const std::string LONG_LONG_MSG;
 };
@@ -468,6 +472,199 @@ HWTEST_F(WebSocketTest, InitToolchainWebSocketForPortTest, testing::ext::TestSiz
         close(dummyFd);
     }
     ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &originalLimit), 0);
+}
+
+namespace {
+/* A descriptor number at or above the soft limit can never be open, so it is invalid by construction. */
+int NeverOpenedDescriptor()
+{
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY ||
+        limit.rlim_cur > INT_MAX) {
+        return INT_MAX;  // INT_MAX: fallback that is never a valid descriptor
+    }
+    return static_cast<int>(limit.rlim_cur);
+}
+
+constexpr char UNIX_SOCKET_FAIL_PATH[] = "server.sock_socket_fail";
+constexpr char DEV_NULL_PATH[]           = "/dev/null";
+constexpr char UNIX_BIND_FAIL_PATH[]   = "server.sock_bind_fail";
+
+/* Lowers RLIMIT_NOFILE for the lifetime of the scope so a failed assertion cannot leak the limit. */
+class ScopedFdLimit {
+public:
+    explicit ScopedFdLimit(rlim_t softLimit) : original_()
+    {
+        if (getrlimit(RLIMIT_NOFILE, &original_) == 0) {
+            struct rlimit newLimit = original_;
+            newLimit.rlim_cur = softLimit;
+            (void)setrlimit(RLIMIT_NOFILE, &newLimit);
+        }
+    }
+
+    ~ScopedFdLimit()
+    {
+        (void)setrlimit(RLIMIT_NOFILE, &original_);
+    }
+
+    ScopedFdLimit(const ScopedFdLimit&) = delete;
+    ScopedFdLimit& operator=(const ScopedFdLimit&) = delete;
+
+private:
+    struct rlimit original_;
+};
+
+/* WebSocketBase keeps the error helpers protected, so a probe exposes them for testing. */
+class WebSocketBaseProbe : public WebSocketBase {
+public:
+    using WebSocketBase::GetSocketError;
+    using WebSocketBase::IsRetryableSocketError;
+
+protected:
+    bool ValidateIncomingFrame(const WebSocketFrame& wsFrame) const override
+    {
+        return wsFrame.mask == 1;
+    }
+
+    std::string CreateFrame([[maybe_unused]] bool isLast,
+                            [[maybe_unused]] FrameType frameType) const override
+    {
+        return std::string();
+    }
+
+    std::string CreateFrame([[maybe_unused]] bool isLast,
+                            [[maybe_unused]] FrameType frameType,
+                            const std::string& payload) const override
+    {
+        return payload;
+    }
+
+    std::string CreateFrame([[maybe_unused]] bool isLast,
+                            [[maybe_unused]] FrameType frameType,
+                            std::string&& payload) const override
+    {
+        return payload;
+    }
+
+    bool DecodeMessage([[maybe_unused]] WebSocketFrame& wsFrame) const override
+    {
+        return true;
+    }
+};
+}  // namespace
+
+HWTEST_F(WebSocketTest, GetSocketErrorTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    errno = 0;
+    char buf = 0;
+    /* recv on a descriptor that was never opened must surface EBADF. */
+    ASSERT_EQ(recv(NeverOpenedDescriptor(), &buf, sizeof(buf), 0), -1);
+    ASSERT_EQ(WebSocketBaseProbe::GetSocketError(), EBADF);
+#endif
+}
+
+HWTEST_F(WebSocketTest, IsRetryableSocketErrorTest, testing::ext::TestSize.Level1)
+{
+#if defined(WINDOWS_PLATFORM)
+    ASSERT_TRUE(WebSocketBaseProbe::IsRetryableSocketError(WSAEINTR));
+    ASSERT_TRUE(WebSocketBaseProbe::IsRetryableSocketError(WSAEWOULDBLOCK));
+    ASSERT_FALSE(WebSocketBaseProbe::IsRetryableSocketError(WSAECONNRESET));
+#else
+    ASSERT_TRUE(WebSocketBaseProbe::IsRetryableSocketError(EINTR));
+    ASSERT_TRUE(WebSocketBaseProbe::IsRetryableSocketError(EAGAIN));
+    ASSERT_FALSE(WebSocketBaseProbe::IsRetryableSocketError(ECONNRESET));
+    ASSERT_FALSE(WebSocketBaseProbe::IsRetryableSocketError(EACCES));
+#endif
+}
+
+HWTEST_F(WebSocketTest, ConnectUnixWebSocketPeerClosedTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    WebSocketServer serverSocket;
+    int sockfd[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sockfd), 0);
+    ASSERT_TRUE(serverSocket.InitUnixWebSocket(sockfd[0]));
+    /* Closing the peer makes recv report an orderly shutdown instead of an error. */
+    close(sockfd[1]);
+    ASSERT_FALSE(serverSocket.ConnectUnixWebSocketBySocketpair());
+    serverSocket.Close();
+#endif
+}
+
+HWTEST_F(WebSocketTest, ConnectUnixWebSocketNotSocketTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    WebSocketServer serverSocket;
+    int fd = open(DEV_NULL_PATH, O_RDONLY);
+    ASSERT_GE(fd, 0);
+    ASSERT_TRUE(serverSocket.InitUnixWebSocket(fd));
+    /* recv on a plain file descriptor fails with ENOTSOCK, which is not retryable. */
+    ASSERT_FALSE(serverSocket.ConnectUnixWebSocketBySocketpair());
+    serverSocket.Close();
+#endif
+}
+
+HWTEST_F(WebSocketTest, InitTcpWebSocketWithNoFreeFdTest, testing::ext::TestSize.Level1)
+{
+    WebSocketServer serverSocket;
+    {
+        ScopedFdLimit minFdLimit(exhaustedFdLimit);
+        /* Without a free descriptor socket() fails, and the code must still be reported. */
+        ASSERT_FALSE(serverSocket.InitTcpWebSocket(TCP_PORT + portOffsetFdFail, timeoutSeconds));
+    }
+    ASSERT_TRUE(serverSocket.InitTcpWebSocket(TCP_PORT + portOffsetFdFail, timeoutSeconds));
+    serverSocket.Close();
+}
+
+HWTEST_F(WebSocketTest, InitUnixWebSocketWithNoFreeFdTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    WebSocketServer serverSocket;
+    std::string path = std::string(UNIX_SOCKET_FAIL_PATH) + std::to_string(getpid());
+    {
+        ScopedFdLimit minFdLimit(exhaustedFdLimit);
+        ASSERT_FALSE(serverSocket.InitUnixWebSocket(path, timeoutSeconds));
+    }
+    ASSERT_TRUE(serverSocket.InitUnixWebSocket(path, timeoutSeconds));
+    serverSocket.Close();
+#endif
+}
+
+HWTEST_F(WebSocketTest, InitUnixWebSocketBindFailedTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    WebSocketServer firstSocket;
+    WebSocketServer secondSocket;
+    std::string path = std::string(UNIX_BIND_FAIL_PATH) + std::to_string(getpid());
+    ASSERT_TRUE(firstSocket.InitUnixWebSocket(path, timeoutSeconds));
+    /* Abstract socket names collide, so the second bind reports the address in use. */
+    ASSERT_FALSE(secondSocket.InitUnixWebSocket(path, timeoutSeconds));
+    firstSocket.Close();
+#endif
+}
+
+HWTEST_F(WebSocketTest, InitUnixWebSocketFcntlFailedTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    WebSocketServer serverSocket;
+    /* fcntl on a descriptor that was never opened fails, and strerror receives that code. */
+    ASSERT_FALSE(serverSocket.InitUnixWebSocket(NeverOpenedDescriptor()));
+#endif
+}
+
+HWTEST_F(WebSocketTest, CloseServerSocketFailedTest, testing::ext::TestSize.Level1)
+{
+#if !defined(WINDOWS_PLATFORM)
+    WebSocketServer serverSocket;
+    int sockfd[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sockfd), 0);
+    ASSERT_TRUE(serverSocket.InitUnixWebSocket(sockfd[0]));
+    /* This init path keeps serverFd_ unset, so Close reports the shutdown failure. */
+    serverSocket.Close();
+    /* Close leaves the connection fd to the destructor, so only the peer is closed here. */
+    ASSERT_EQ(close(sockfd[1]), 0);
+#endif
 }
 
 }  // namespace panda::test
