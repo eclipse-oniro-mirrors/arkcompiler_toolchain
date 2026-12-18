@@ -107,15 +107,27 @@ bool WebSocketServer::HttpHandShake()
 {
     std::string msgBuf(HTTP_HANDSHAKE_MAX_LEN, 0);
     ssize_t msgLen = 0;
+    int lastErrno = 0;
     {
         std::shared_lock lock(GetConnectionMutex());
-        while ((msgLen = recv(GetConnectionSocket(), msgBuf.data(), HTTP_HANDSHAKE_MAX_LEN, 0)) < 0 &&
-            (errno == EINTR || errno == EAGAIN)) {
-            LOGW("HttpHandShake recv failed, errno = %{public}d", errno);
-        }
+        bool retry = false;
+        do {
+            msgLen = recv(GetConnectionSocket(), msgBuf.data(), HTTP_HANDSHAKE_MAX_LEN, 0);
+            lastErrno = GetSocketError();
+            retry = (msgLen < 0 && IsRetryableSocketError(lastErrno));
+            if (retry) {
+                LOGW("HttpHandShake recv failed, errno = %{public}d", lastErrno);
+            }
+        } while (retry);
     }
-    if (msgLen <= 0) {
-        LOGE("ReadMsg failed, msgLen = %{public}ld, errno = %{public}d", static_cast<long>(msgLen), errno);
+    /* recv returns 0 when the peer closed the connection. That is not a failure and leaves the
+       error code untouched, so only the negative case reports one. */
+    if (msgLen == 0) {
+        LOGE("ReadMsg failed, peer closed the connection, msgLen = %{public}ld", static_cast<long>(msgLen));
+        return false;
+    }
+    if (msgLen < 0) {
+        LOGE("ReadMsg failed, msgLen = %{public}ld, errno = %{public}d", static_cast<long>(msgLen), lastErrno);
         return false;
     }
     // reduce to received size
@@ -235,7 +247,8 @@ bool WebSocketServer::InitTcpWebSocket(int port, uint32_t timeoutLimit)
 #endif
     serverFd_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (serverFd_ < SOCKET_SUCCESS) {
-        LOGE("InitTcpWebSocket socket init failed, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("InitTcpWebSocket socket init failed, errno = %{public}d", savedErrno);
         return false;
     }
     FdsanExchangeOwnerTag(reinterpret_cast<fd_t>(serverFd_));
@@ -243,7 +256,8 @@ bool WebSocketServer::InitTcpWebSocket(int port, uint32_t timeoutLimit)
     int sockOptVal = 1;
     if ((setsockopt(serverFd_, SOL_SOCKET, SO_REUSEADDR,
         reinterpret_cast<char *>(&sockOptVal), sizeof(sockOptVal))) != SOCKET_SUCCESS) {
-        LOGE("InitTcpWebSocket setsockopt SO_REUSEADDR failed, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("InitTcpWebSocket setsockopt SO_REUSEADDR failed, errno = %{public}d", savedErrno);
         CloseServerSocket();
         return false;
     }
@@ -261,12 +275,14 @@ bool WebSocketServer::BindAndListenTcpWebSocket(int port)
     addrSin.sin_family = AF_INET;
     addrSin.sin_port = htons(port);
     if (inet_pton(AF_INET, "127.0.0.1", &addrSin.sin_addr) != NET_SUCCESS) {
-        LOGE("BindAndListenTcpWebSocket inet_pton failed, error = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("BindAndListenTcpWebSocket inet_pton failed, error = %{public}d", savedErrno);
         return false;
     }
     if (bind(serverFd_, reinterpret_cast<struct sockaddr*>(&addrSin), sizeof(addrSin)) != SOCKET_SUCCESS ||
         listen(serverFd_, 1) != SOCKET_SUCCESS) {
-        LOGE("BindAndListenTcpWebSocket bind/listen failed, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("BindAndListenTcpWebSocket bind/listen failed, errno = %{public}d", savedErrno);
         CloseServerSocket();
         return false;
     }
@@ -283,7 +299,8 @@ bool WebSocketServer::InitUnixWebSocket(const std::string& sockName, uint32_t ti
     }
     serverFd_ = socket(AF_UNIX, SOCK_STREAM, 0); // 0: default protocol
     if (serverFd_ < SOCKET_SUCCESS) {
-        LOGE("InitUnixWebSocket socket init failed, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("InitUnixWebSocket socket init failed, errno = %{public}d", savedErrno);
         return false;
     }
     FdsanExchangeOwnerTag(reinterpret_cast<fd_t>(serverFd_));
@@ -309,12 +326,14 @@ bool WebSocketServer::InitUnixWebSocket(const std::string& sockName, uint32_t ti
     un.sun_path[0] = '\0';
     socklen_t len = static_cast<socklen_t>(offsetof(struct sockaddr_un, sun_path) + strlen(sockName.c_str()) + 1);
     if (bind(serverFd_, reinterpret_cast<struct sockaddr*>(&un), len) != SOCKET_SUCCESS) {
-        LOGE("InitUnixWebSocket bind failed, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("InitUnixWebSocket bind failed, errno = %{public}d", savedErrno);
         CloseServerSocket();
         return false;
     }
     if (listen(serverFd_, 1) != SOCKET_SUCCESS) { // 1: connection num
-        LOGE("InitUnixWebSocket listen failed, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGE("InitUnixWebSocket listen failed, errno = %{public}d", savedErrno);
         CloseServerSocket();
         return false;
     }
@@ -335,7 +354,8 @@ bool WebSocketServer::InitUnixWebSocket(int socketfd)
     SetConnectionSocket(socketfd);
     const int flag = fcntl(socketfd, F_GETFL, 0);
     if (flag == -1) {
-        LOGE("InitUnixWebSocket get client state is failed, error is %{public}s", strerror(errno));
+        const int savedErrno = GetSocketError();
+        LOGE("InitUnixWebSocket get client state is failed, error is %{public}s", strerror(savedErrno));
         return false;
     }
     fcntl(socketfd, F_SETFL, static_cast<size_t>(flag) & ~O_NONBLOCK);
@@ -430,7 +450,8 @@ WebSocketServer::ConnectionState WebSocketServer::WaitConnectingStateEnds(Connec
         }
         int err = ShutdownSocket(fd);
         if (err != 0) {
-            LOGW("Failed to shutdown client socket, errno = %{public}d", errno);
+            const int savedErrno = GetSocketError();
+            LOGW("Failed to shutdown client socket, errno = %{public}d", savedErrno);
         }
         return true;
     };
@@ -459,7 +480,8 @@ void WebSocketServer::Close()
 
     int err = ShutdownSocket(serverFd_);
     if (err != 0) {
-        LOGW("Failed to shutdown server socket, errno = %{public}d", errno);
+        const int savedErrno = GetSocketError();
+        LOGW("Failed to shutdown server socket, errno = %{public}d", savedErrno);
     }
 
     // If there is a concurrent call to `CloseConnection`, we can immediately close `serverFd_`.

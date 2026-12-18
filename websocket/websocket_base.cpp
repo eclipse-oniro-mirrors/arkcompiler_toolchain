@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -365,4 +365,24 @@ int WebSocketBase::ShutdownSocket(int32_t fd)
     return shutdown(fd, SHUT_RDWR);
 }
 #endif
+
+/* static */
+int WebSocketBase::GetSocketError()
+{
+#if defined(WINDOWS_PLATFORM)
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+/* static */
+bool WebSocketBase::IsRetryableSocketError(int err)
+{
+#if defined(WINDOWS_PLATFORM)
+    return err == WSAEINTR || err == WSAEWOULDBLOCK;
+#else
+    return err == EINTR || err == EAGAIN;
+#endif
+}
 } // namespace OHOS::ArkCompiler::Toolchain
