@@ -80,7 +80,9 @@ DevEco Studio → WsServer → Inspector::OnMessage。StartDebug 走动态端；
 
 | 变更类型 | 测试目标 |
 |---|---|
-| Inspector 核心/连接 | `InspectorConnectTest` |
+| Inspector 核心/连接 | `InspectorConnectTest` 检查创建工作线程失败后的清理。OHOS 上的 `InspectorTransportTest` 通过套接字对验证握手、消息应答和断连通知 |
+| 动态调试库加载和转发 | `InspectorConnectTest` 的 `DynamicLoaderTest` 检查缺失符号、混合调试会话路由与消息调度。真实启动和模拟加载各用独立子进程，避免继承已缓存的函数指针 |
+| 静态调试库加载和转发 | `InspectorConnectTest` 的 `StaticLoaderTest` 在 Linux 主机和 OHOS 设备的子进程中验证 9 个入口的解析和调用 |
 
 ### 验证闭环
 

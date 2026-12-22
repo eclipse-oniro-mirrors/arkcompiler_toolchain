@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 #include "inspector/connect_inspector.h"
 #include "inspector/connect_server.h"
+#include "inspector_test_state.h"
 #include "websocket/client/websocket_client.h"
 #include "websocket/server/websocket_server.h"
 
@@ -178,7 +179,7 @@ static void RunInspectorClient(int appPid)
     }
 
     sleep(ConnectServerTest::CLIENT_WAIT_TIME);
-    clientSocket.Close();
+    // The server has already closed. Let the destructor release the socket without sending another frame.
 }
 
 static bool VerifyInitialServerState()
@@ -276,29 +277,18 @@ HWTEST_F(ConnectServerTest, InspectorConnectTest, testing::ext::TestSize.Level0)
     StoreMessage(g_instanceId, HELLO_INSPECTOR_CLIENT);
     // Waiting for the ConnectServer to start running
     sleep(WAIT_TIME);
-    pid_t pid = fork();
-    if (pid == 0) {
-        RunInspectorClient(appPid);
-        return;
-    } else if (pid > 0) {
-        // Waiting for executing the message instruction sent by the client
+    CheckInChild([appPid]() { RunInspectorClient(appPid); }, []() {
+        // Wait for requests before installing the callbacks for the second round.
         sleep(WAIT_TIME);
-        ASSERT_TRUE(VerifyInitialServerState());
+        EXPECT_TRUE(VerifyInitialServerState());
         EXPECT_FALSE(WaitForConnection());
-
-        // Register all request callbacks before the client sends commands again.
         RegisterConnectorCallbacks();
         SendMessage(INSPECTOR_SERVER_OK);
 
-        // Waiting for executing the message instruction sent by the client
         sleep(WAIT_TIME);
-        ASSERT_TRUE(VerifySecondServerState());
-
+        EXPECT_TRUE(VerifySecondServerState());
         StopServer("InspectorConnectTest");
-    }
-    else {
-        std::cerr << "InspectorConnectTest::fork failed" << std::endl;
-    }
+    });
     RemoveMessage(g_instanceId);
 #endif
 }

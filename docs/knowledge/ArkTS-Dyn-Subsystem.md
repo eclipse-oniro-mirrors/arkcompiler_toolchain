@@ -96,6 +96,8 @@ ArkTS-Sta（静态调试）见 `docs/knowledge/ArkTS-Sta-Subsystem.md`，仓库�
 
 ### 验证闭环
 
+原生回调通过 `ThreadManagedScope` 进入运行状态后再遍历栈帧。稀疏集合分页、访问器属性和混合帧中 this 类型的回归入口为 `DebuggerClientTest` 中的 `DynamicFrameTest`，输入脚本是 `tooling/dynamic/test/testcases/js/runtime_properties.js`。在 OHOS 和 Linux 上，同一目标还通过 `TcpServerTest` 检查命令回复和命令复制失败的处理，通过 `ClientSessionTest` 验证多会话的消息归属。
+
 从 OpenHarmony 源码根目录构建组件。在已有 rk3568 构建图的 Linux x86_64 主机上，第二条命令请求执行 DebuggerTest。以测试日志确认实际运行的用例。
 
 ```bash

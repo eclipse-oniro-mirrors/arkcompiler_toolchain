@@ -152,6 +152,7 @@ Tooling 层 (tooling/)
 - 构建：`./build.sh --product-name rk3568 --build-target libarkinspector_plus`（ArkTS-Sta 调试共享库）或 `./build.sh --product-name rk3568 --build-target libark_ecma_debugger`（ArkTS-Dyn 调试库）
 - Linux 主机产物：`./build.sh --product-name rk3568 --build-target ark_toolchain_dynamic_host_packages`（动态调试模块 4 个产物：libark_tooling.so、libark_client.so、arkdb、ark_multi；client 类 host UT 的构建图已含 libark_ecma_debugger host 依赖，正常构建 UT 即自动产出 libark_tooling.so，无需手动前置）
 - 全量测试：`./build.sh --product-name rk3568 --build-target ark_toolchain_host_unittest`（主机 UT，含 inspector/websocket/tooling 各目录；单模块可用 `ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain/tooling/dynamic/test:host_unittest'` 直跑）
+- OHOS 设备和 Linux 主机上，`WebSocketTest` 和 `DebuggerClientTest` 用链接器包装函数验证网络异常或替换固定监听端口。`InspectorConnectTest` 用同一机制模拟线程创建和调试库加载失败。真实和模拟调试库的加载在独立子进程中执行。单独编译测试文件时需保留相应测试目标的链接选项。
 - 静态检查：编译即检查（`-Werror` 在 `ark_toolchain_common_config` 中，任何 warning 构建失败）
 
 ### 5.2 任务级验证

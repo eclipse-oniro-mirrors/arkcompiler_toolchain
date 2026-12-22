@@ -53,6 +53,8 @@
 
 ## 5. 验证与完成标准
 
+`ScopedManagedCodeThread` 需覆盖对象仓库从创建到析构的整个过程。`tests/debugger_state_test.cpp` 直接构造 WebSocket 端点，`arkinspector_tests_source` 因此显式依赖 `libwebsocket_server`。Unix 下的握手测试通过本地套接字对传递升级请求。异常暂停用例由服务线程发起属性查询、求值和恢复请求，应用线程负责访问对象仓库。
+
 tests/ 的 debug_info_cache、inspector_server、object_repository、thread_state 等用例由 tests/BUILD.gn 组织；arkinspector_tests 是测试构建目标，运行结果另行记录。async-stack E2E 用例（tests/inspector_server.cpp 的 DISABLED_InspectorAsyncStackE2ETest，当前整体禁用）构造 InspectorServer 前须先 `ASSERT_EQ(Runtime::GetCurrent()->GetTools().AttachDebugSession(), DebugSessionAttachErrorCode::OK)`，否则异步栈快照路径未挂接调试会话；重新启用时保留该断言。
 
 在 OpenHarmony 源码根目录执行

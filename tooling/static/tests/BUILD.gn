@@ -21,9 +21,11 @@ libarkinspector_test_sources = [
   "bigint_decimal_conversion_test.cpp",
   "conditional_breakpoint.cpp",
   "debug_info_cache.cpp",
+  "debugger_state_test.cpp",
   "inspector_server.cpp",
   "json_object_matcher.cpp",
   "object_repository.cpp",
+  "protocol_types_test.cpp",
   "server_endpoint_base_test.cpp",
   "profiler_api_test.cpp",
   "session_manager.cpp",
@@ -35,7 +37,10 @@ ohos_source_set("arkinspector_tests_source") {
   testonly = true
   sources = libarkinspector_test_sources
 
-  deps = [ "../:libarkinspector_plus_static" ]
+  deps = [
+    "../../../websocket:libwebsocket_server",
+    "../:libarkinspector_plus_static",
+  ]
   external_deps = [
     "bounds_checking_function:libsec_shared",
     "googletest:gmock",

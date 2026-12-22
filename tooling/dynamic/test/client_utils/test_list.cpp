@@ -81,7 +81,7 @@
 namespace panda::ecmascript::tooling::test {
 static std::string g_currentTestName = "";
 
-static void RegisterTests()
+static void RegisterDebuggerCommandTests()
 {
     // Register testcases
     TestUtil::RegisterTest("JsBreakpointTest", GetJsBreakpointTest());
@@ -117,6 +117,11 @@ static void RegisterTests()
     TestUtil::RegisterTest("JsStepintoAsyncTest", GetJsStepintoAsyncTest());
     TestUtil::RegisterTest("JsStepoutArrowTest", GetJsStepoutArrowTest());
     TestUtil::RegisterTest("JsStepoutAsyncTest", GetJsStepoutAsyncTest());
+}
+
+static void RegisterTests()
+{
+    RegisterDebuggerCommandTests();
     TestUtil::RegisterTest("JsHeapusageTest", GetJsHeapusageTest());
     TestUtil::RegisterTest("JsHeapusageAsyncTest", GetJsHeapusageAsyncTest());
     TestUtil::RegisterTest("JsHeapusageStepTest", GetJsHeapusageStepTest());
@@ -148,7 +153,7 @@ static void RegisterTests()
     TestUtil::RegisterTest("JsAccelerateLaunchTest", GetJsAccelerateLaunchTest());
     TestUtil::RegisterTest("JsSimplifiedModeTest", GetJsSimplifiedModeTest());
     TestUtil::RegisterTest("JsSymbolicBreakpointTest", GetJsSymbolicBreakpointTest());
-    // TestUtil::RegisterTest("JsVariablePropertyWithRangeTest", GetJsVariablePropertyWithRangeTest());
+    TestUtil::RegisterTest("JsVariablePropertyWithRangeTest", GetJsVariablePropertyWithRangeTest());
 }
 
 std::vector<const char *> GetTestList()

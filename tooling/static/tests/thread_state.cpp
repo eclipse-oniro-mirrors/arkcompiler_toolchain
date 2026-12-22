@@ -30,6 +30,7 @@
 
 #include "gtest/gtest.h"
 
+#include "tooling/hybrid_step/hybrid_single_stepper.h"
 #include "debugger/breakpoint.h"
 #include "debugger/breakpoint_storage.h"
 #include "debugger/conditional_breakpoint.h"
@@ -112,6 +113,80 @@ protected:
         return state->pausedLocHadPlainBp_;
     }
 };
+
+TEST_F(ThreadStateTest, FrameEventsDuringResumeModes)
+{
+    auto checkPassive = [this]() {
+        EXPECT_FALSE(state->OnMethodEntry());
+        state->OnFramePop();
+        EXPECT_FALSE(state->IsPaused());
+    };
+    state->Reset();
+    checkPassive();
+    state->OnSingleStep(location0, source);
+    EXPECT_FALSE(state->IsPaused());
+    state->Continue();
+    checkPassive();
+    state->ContinueTo({location1});
+    checkPassive();
+    state->Pause();
+    checkPassive();
+    state->OnSingleStep(location0, source);
+    EXPECT_TRUE(state->IsPaused());
+    state->Pause();
+    state->StepInto({});
+    checkPassive();
+    state->OnSingleStep(location1, nonUserFile);
+    EXPECT_FALSE(state->IsPaused());
+    state->Continue();
+}
+
+TEST_F(ThreadStateTest, NestedMethodsOnlyArmOneFramePop)
+{
+    PauseAt(location0);
+    state->StepOver({});
+    EXPECT_TRUE(state->OnMethodEntry());
+    EXPECT_FALSE(state->OnMethodEntry());
+    state->OnFramePop();
+    state->OnSingleStep(location1, source);
+    EXPECT_TRUE(state->IsPaused());
+    state->StepOut();
+    EXPECT_FALSE(state->OnMethodEntry());
+    state->OnFramePop();
+    state->OnSingleStep(location2, source);
+    EXPECT_TRUE(state->IsPaused());
+    state->Continue();
+}
+
+TEST_F(ThreadStateTest, SkipPausesSuppressesBreakpointsExceptionsAndPauseCommand)
+{
+    state->Continue();
+    AddPlainBreakpointAt(location1);
+    state->SetPauseOnExceptions(PauseOnExceptionsState::ALL);
+    state->SetSkipAllPauses(true);
+    state->Pause();
+    state->OnException(true);
+    EXPECT_FALSE(state->IsPaused());
+    state->OnSingleStep(location1, source);
+    EXPECT_FALSE(state->IsPaused());
+    state->SetSkipAllPauses(false);
+    state->OnSingleStep(location1, source);
+    EXPECT_TRUE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, DynamicStepPausesOnlyOnce)
+{
+    auto &stepper = HybridSingleStepper::GetInstance();
+    state->Continue();
+    stepper.SetHybridSingleStepFlag(HybridStepDirection::DYNAMIC_TO_STATIC, true);
+    state->OnSingleStep(location0, source);
+    EXPECT_TRUE(state->IsPaused());
+    EXPECT_FALSE(state->IsPausedByBreakOnStart());
+    EXPECT_FALSE(stepper.GetHybridSingleStepFlag(HybridStepDirection::DYNAMIC_TO_STATIC));
+    state->Continue();
+    state->OnSingleStep(location1, source);
+    EXPECT_FALSE(state->IsPaused());
+}
 
 TEST_F(ThreadStateTest, BreakOnStart)
 {
@@ -528,6 +603,17 @@ TEST_F(ThreadStateTest, SwallowedResumeKeepsBreakOnStartRouting)
     ASSERT_TRUE(state->TryContinue());
     ASSERT_FALSE(state->IsPaused());
     ASSERT_FALSE(state->IsPausedByBreakOnStart());
+}
+
+TEST_F(ThreadStateTest, StepIntoTakesPrecedenceOverBreakOnStart)
+{
+    PauseAt(location0);
+    state->StepInto({});
+    state->BreakOnStart();
+    state->OnSingleStep(location1, source);
+    ASSERT_TRUE(state->IsPaused());
+    EXPECT_FALSE(state->IsPausedByBreakOnStart());
+    state->Continue();
 }
 
 TEST_F(ThreadStateTest, PauseStepIsNotBreakOnStartPause)

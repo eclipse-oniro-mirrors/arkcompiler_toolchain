@@ -84,6 +84,8 @@ CLOSED → CONNECTING → OPEN → CLOSING → CLOSED
 
 ### 验证闭环
 
+OHOS 和 Linux 上的 `WebSocketTest` 在测试程序链接时包装网络与加密库调用。注入失败后，测试检查请求能否重试以及连接状态是否正确恢复。`HandshakeTest` 还检查日志格式中的重复隐私标记是否被完整移除。
+
 从 OpenHarmony 源码根目录构建组件。在已有 rk3568 构建图的 Linux x86_64 主机上，第二条命令请求执行 WebSocketTest。以测试日志确认实际运行的用例。
 
 ```bash

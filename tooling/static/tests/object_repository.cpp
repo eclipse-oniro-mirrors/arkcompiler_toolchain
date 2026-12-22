@@ -22,6 +22,7 @@
 #include "assembly-parser.h"
 #include "include/runtime.h"
 #include "include/runtime_options.h"
+#include "include/tooling/pt_lang_extension.h"
 #include "runtime/include/coretypes/tagged_value.h"
 #include "tooling/debugger.h"
 
@@ -148,8 +149,8 @@ TEST_F(ObjectRepositoryTest, S)
     std::map<std::string, TypedValue> locals;
     locals.emplace("a", TypedValue::U16(56U));
     locals.emplace("ref", TypedValue::Reference(clsObject));
-    // "this" parameter for static languages. Note that ArkTS uses "=t" instead of "this".
-    locals.emplace("=t", TypedValue::Reference(clsObject));
+    auto extension = ManagedThread::GetCurrent()->GetLanguageContext().CreatePtLangExt();
+    locals.emplace(extension->GetThisParameterName(), TypedValue::Reference(clsObject));
 
     std::optional<RemoteObject> objThis;
     auto frameObj = obj.CreateFrameObject(frame, locals, objThis);
@@ -194,6 +195,29 @@ TEST_F(ObjectRepositoryTest, TaggedValues)
                 JsonProperties(JsonProperty<JsonObject::StringT> {"type", "object"},
                                JsonProperty<JsonObject::StringT> {"subtype", "null"},
                                JsonProperty<JsonObject::JsonObjPointer> {"value", testing::IsNull()}));
+}
+
+TEST_F(ObjectRepositoryTest, NumericWidthsAndTaggedPrimitives)
+{
+    ObjectRepository objects;
+    constexpr int input = 7;
+    for (auto value : {TypedValue::I8(input), TypedValue::U8(input), TypedValue::I16(input), TypedValue::U32(input),
+                       TypedValue::Tagged(coretypes::TaggedValue(input))}) {
+        ASSERT_THAT(ToJson(objects.CreateObject(value)), GetPrimitiveProperties<JsonObject::NumT>("number", input));
+    }
+    for (bool flag : {true, false}) {
+        auto boolean = objects.CreateObject(TypedValue::Tagged(coretypes::TaggedValue(flag)));
+        ASSERT_THAT(ToJson(boolean), GetPrimitiveProperties<JsonObject::BoolT>("boolean", flag));
+    }
+    auto number = objects.CreateObject(TypedValue::Tagged(coretypes::TaggedValue(1.5)));
+    ASSERT_THAT(ToJson(number), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "number"},
+                                               JsonProperty<JsonObject::NumT> {"value", 1.5},
+                                               JsonProperty<JsonObject::StringT> {"description", "1.5"}));
+    for (auto value : {TypedValue::Invalid(), TypedValue::Void()}) {
+        ASSERT_THAT(ToJson(objects.CreateObject(value)),
+                    JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
+                                   JsonProperty<JsonObject::StringT> {"description", "undefined"}));
+    }
 }
 
 TEST_F(ObjectRepositoryTest, PrimitiveValues)
@@ -254,7 +278,8 @@ TEST_F(ObjectRepositoryTest, TestFrameObjectSkipVariable)
     locals.emplace("a", TypedValue::U16(56U));
     locals.emplace("ref", TypedValue::Reference(clsObject));
     // those two should be skipped
-    locals.emplace("=t", TypedValue::Reference(clsObject));
+    auto extension = ManagedThread::GetCurrent()->GetLanguageContext().CreatePtLangExt();
+    locals.emplace(extension->GetThisParameterName(), TypedValue::Reference(clsObject));
     locals.emplace("opt", TypedValue::Reference(clsObject));
 
     std::optional<RemoteObject> objThis;
@@ -332,6 +357,27 @@ TEST_F(ObjectRepositoryTest, TestFrameWithUndefinedVariable)
                     testing::Pointee(JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"},
                                                     JsonProperty<JsonObject::StringT> {"description", "undefined"}))));
 }
+TEST_F(ObjectRepositoryTest, ObjectIdentityAndFramePropertiesWithPreviewRequested)
+{
+    ObjectRepository objects;
+    auto value = TypedValue::Reference(clsObject);
+    auto id = objects.CreateObject(value).GetObjectId();
+    ASSERT_TRUE(id);
+    EXPECT_EQ(objects.CreateObject(value).GetObjectId(), id);
+    constexpr int unassignedIdOffset = 100;
+    EXPECT_TRUE(objects.GetProperties(*id + unassignedIdOffset, true).empty());
+    PtDebugFrame frame(methodFoo, nullptr);
+    std::optional<RemoteObject> receiver;
+    auto scope = objects.CreateFrameObject(frame, {{"ref", value}, {"opt", TypedValue::U1(true)}}, receiver);
+    ASSERT_TRUE(scope.GetObjectId());
+    for (bool preview : {false, true}) {
+        auto properties = objects.GetProperties(*scope.GetObjectId(), preview);
+        ASSERT_EQ(properties.size(), 1U);
+        EXPECT_EQ(properties.front().GetName(), "ref");
+        EXPECT_EQ(properties.front().GetValue().GetObjectId(), id);
+    }
+}
+
 }  // namespace ark::tooling::inspector::test
 
 // NOLINTEND
