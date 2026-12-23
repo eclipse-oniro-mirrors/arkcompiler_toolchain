@@ -204,6 +204,7 @@ TEST_F(ServerTest, CallDebuggerScriptParsed)
                                        JsonProperty<JsonObject::NumT> {"endLine", std::numeric_limits<int>::max()},
                                        JsonProperty<JsonObject::NumT> {"endColumn", std::numeric_limits<int>::max()},
                                        JsonProperty<JsonObject::StringT> {"hash", ""},
+                                       JsonProperty<JsonObject::BoolT> {"isStatic", true},
                                        JsonProperty<JsonObject::StringT> {"url", g_sourceFile.c_str()}));
         });
     inspectorServer.CallDebuggerScriptParsed(ScriptId(scriptId), g_sourceFile);
