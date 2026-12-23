@@ -180,7 +180,9 @@ void Inspector::Run(const std::string &msg)
 
 void Inspector::Stop()
 {
-    serverThread_.join();
+    if (serverThread_.joinable()) {
+        serverThread_.join();
+    }
 }
 
 void Inspector::ConsoleCall(PtThread thread, ConsoleCallType type, uint64_t timestamp,
