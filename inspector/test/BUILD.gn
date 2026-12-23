@@ -24,20 +24,43 @@ host_unittest_action("InspectorConnectTest") {
   sources = [
     # test file
     "connect_server_test.cpp",
+    "inspector_lifecycle_test.cpp",
     "inspector_test.cpp",
+    "static_loader_test.cpp",
   ]
 
   configs = [ "$toolchain_root:toolchain_test_config" ]
 
   deps = [
-    "$toolchain_root/inspector:ark_debugger",
-    "$toolchain_root/inspector:connectserver_debugger",
-    "$toolchain_root/websocket:websocket_client",
     "$toolchain_root/websocket:libwebsocket_server",
+    "$toolchain_root/websocket:websocket_client",
   ]
 
-  # hiviewdfx libraries
   external_deps = hiviewdfx_ext_deps
+  if (is_linux || is_ohos) {
+    # Keep private callbacks visible with a single dependency on the logging library.
+    deps += [ "$toolchain_root/inspector:ark_debugger_static" ]
+    sources += [
+      "../connect_inspector.cpp",
+      "../connect_server.cpp",
+      "../../tooling/dynamic/base/pt_json.cpp",
+    ]
+    external_deps += [ "cJSON:cjson" ]
+    ldflags = [
+      "-Wl,--wrap=dlopen",
+      "-Wl,--wrap=dlsym",
+      "-Wl,--wrap=pthread_create",
+    ]
+    if (is_ohos && current_cpu == "arm") {
+      ldflags += [ "-Wl,--wrap=__dlsym_time64" ]
+    }
+  } else {
+    deps += [
+      "$toolchain_root/inspector:ark_debugger",
+      "$toolchain_root/inspector:connectserver_debugger",
+    ]
+  }
+
   if (is_arkui_x && target_os == "ios") {
     external_deps += [ "openssl:libcrypto_static" ]
   } else {
@@ -48,14 +71,17 @@ host_unittest_action("InspectorConnectTest") {
   deps += hiviewdfx_deps
 }
 
-group("unittest") {
-  testonly = true
+# Device tests are collected from the default toolchain.
+if (current_toolchain == default_toolchain) {
+  group("unittest") {
+    testonly = true
 
-  # deps file
-  deps = [ ":InspectorConnectTest" ]
+    # deps file
+    deps = [ ":InspectorConnectTest" ]
 
-  if (is_mac) {
-    deps -= [ ":InspectorConnectTest" ]
+    if (is_mac) {
+      deps -= [ ":InspectorConnectTest" ]
+    }
   }
 }
 

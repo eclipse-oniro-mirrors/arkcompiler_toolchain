@@ -60,6 +60,20 @@ protected:
     JSThread *thread {nullptr};
 };
 
+HWTEST_F_L0(DebuggerEventsTest, SnapshotExtraInfoPreservesPayload)
+{
+    AddHeapSnapshotExtraInfo event;
+    event.SetExtraInfo("snapshot-1");
+    EXPECT_EQ(event.GetExtraInfo(), "snapshot-1");
+    EXPECT_EQ(event.GetName(), "HeapProfiler.addHeapSnapshotExtraInfo");
+    auto json = event.ToJson();
+    std::unique_ptr<PtJson> params;
+    ASSERT_EQ(json->GetObject("params", &params), Result::SUCCESS);
+    std::string payload;
+    ASSERT_EQ(params->GetString("extraInfo", &payload), Result::SUCCESS);
+    EXPECT_EQ(payload, event.GetExtraInfo());
+}
+
 HWTEST_F_L0(DebuggerEventsTest, BreakpointResolvedToJsonTest)
 {
     BreakpointResolved breakpointResolved;
@@ -67,6 +81,9 @@ HWTEST_F_L0(DebuggerEventsTest, BreakpointResolvedToJsonTest)
     auto location = std::make_unique<Location>();
     location->SetScriptId(2).SetLine(99);
     breakpointResolved.SetBreakpointId("00").SetLocation(std::move(location));
+    EXPECT_EQ(breakpointResolved.GetBreakpointId(), "00");
+    ASSERT_NE(breakpointResolved.GetLocation(), nullptr);
+    EXPECT_EQ(breakpointResolved.GetLocation()->GetLine(), 99);
 
     std::unique_ptr<PtJson> json;
     ASSERT_EQ(breakpointResolved.ToJson()->GetObject("params", &json), Result::SUCCESS);
@@ -128,6 +145,9 @@ HWTEST_F_L0(DebuggerEventsTest, NativeCallingToJsonTest)
 {
     NativeCalling nativeCalling;
     nativeCalling.SetNativeAddress(nullptr);
+    EXPECT_EQ(nativeCalling.GetNativeAddress(), nullptr);
+    nativeCalling.SetIntoStatus(false);
+    EXPECT_FALSE(nativeCalling.GetIntoStatus());
     std::unique_ptr<PtJson> json = nativeCalling.ToJson();
 
     std::string method;
@@ -152,24 +172,80 @@ HWTEST_F_L0(DebuggerEventsTest, ResumedToJsonTest)
     ASSERT_EQ(json->GetObject("params", &params), Result::SUCCESS);
 }
 
-HWTEST_F_L0(DebuggerEventsTest, ScriptFailedToParseToJsonTest)
+template <class ScriptEvent>
+static void SetAndCheckScriptFields(ScriptEvent &event, ScriptId id)
 {
-    ScriptFailedToParse parsed;
-    parsed.SetScriptId(100)
+    constexpr int startColumn = 4;
+    constexpr int endLine = 10;
+    constexpr int endColumn = 10;
+    constexpr int executionContextId = 2;
+    constexpr int length = 34;
+    constexpr int codeOffset = 432;
+    event.SetScriptId(id)
         .SetUrl("use/test.js")
         .SetStartLine(0)
-        .SetStartColumn(4)
-        .SetEndLine(10)
-        .SetEndColumn(10)
-        .SetExecutionContextId(2)
+        .SetStartColumn(startColumn)
+        .SetEndLine(endLine)
+        .SetEndColumn(endColumn)
+        .SetExecutionContextId(executionContextId)
         .SetHash("hash0001")
         .SetSourceMapURL("usr/")
         .SetHasSourceURL(true)
         .SetIsModule(true)
-        .SetLength(34)
-        .SetCodeOffset(432)
+        .SetLength(length)
+        .SetCodeOffset(codeOffset)
         .SetScriptLanguage("JavaScript")
         .SetEmbedderName("hh");
+    EXPECT_EQ(event.GetScriptId(), id);
+    EXPECT_EQ(event.GetUrl(), "use/test.js");
+    EXPECT_EQ(event.GetStartLine(), 0);
+    EXPECT_EQ(event.GetStartColumn(), startColumn);
+    EXPECT_EQ(event.GetEndLine(), endLine);
+    EXPECT_EQ(event.GetEndColumn(), endColumn);
+    EXPECT_EQ(event.GetExecutionContextId(), executionContextId);
+    EXPECT_EQ(event.GetHash(), "hash0001");
+    ASSERT_TRUE(event.HasSourceMapUrl());
+    EXPECT_EQ(event.GetSourceMapURL(), "usr/");
+    EXPECT_TRUE(event.HasHasSourceURL());
+    EXPECT_TRUE(event.GetHasSourceURL());
+    EXPECT_TRUE(event.HasIsModule());
+    EXPECT_TRUE(event.GetIsModule());
+    EXPECT_TRUE(event.HasLength());
+    EXPECT_EQ(event.GetLength(), length);
+    EXPECT_TRUE(event.HasCodeOffset());
+    EXPECT_EQ(event.GetCodeOffset(), codeOffset);
+    ASSERT_TRUE(event.HasScriptLanguage());
+    EXPECT_EQ(event.GetScriptLanguage(), "JavaScript");
+    ASSERT_TRUE(event.HasEmbedderName());
+    EXPECT_EQ(event.GetEmbedderName(), "hh");
+    EXPECT_FALSE(event.HasExecutionContextAuxData());
+    EXPECT_TRUE(event.GetExecutionContextAuxData().IsEmpty());
+}
+
+HWTEST_F_L0(DebuggerEventsTest, PausedOptionalFields)
+{
+    Paused paused;
+    EXPECT_EQ(*paused.GetAsyncStack(), nullptr);
+    paused.SetReason(PauseReason::EXCEPTION);
+    EXPECT_EQ(paused.GetReason(), "exception");
+    EXPECT_FALSE(paused.HasData());
+    EXPECT_EQ(paused.GetData(), nullptr);
+    EXPECT_FALSE(paused.HasHitBreakpoints());
+    EXPECT_TRUE(paused.GetHitBreakpoints().empty());
+    auto data = std::make_unique<RemoteObject>();
+    auto *identity = data.get();
+    paused.SetData(std::move(data)).SetAsyncCallChainDepth(3).SetHitBreakpoints({"bp1", "bp2"});
+    EXPECT_TRUE(paused.HasData());
+    EXPECT_EQ(paused.GetData(), identity);
+    EXPECT_TRUE(paused.HasHitBreakpoints());
+    EXPECT_EQ(paused.GetHitBreakpoints(), (std::vector<BreakpointId> {"bp1", "bp2"}));
+    EXPECT_EQ(paused.GetAsyncCallChainDepth(), 3);
+}
+
+HWTEST_F_L0(DebuggerEventsTest, ScriptFailedToParseToJsonTest)
+{
+    ScriptFailedToParse parsed;
+    SetAndCheckScriptFields(parsed, 100);
     
     std::unique_ptr<PtJson> json = parsed.ToJson();
     std::unique_ptr<PtJson> params;
@@ -231,22 +307,10 @@ HWTEST_F_L0(DebuggerEventsTest, ScriptFailedToParseToJsonTest)
 HWTEST_F_L0(DebuggerEventsTest, ScriptParsedToJsonTest)
 {
     ScriptParsed parsed;
-    parsed.SetScriptId(10)
-        .SetUrl("use/test.js")
-        .SetStartLine(0)
-        .SetStartColumn(4)
-        .SetEndLine(10)
-        .SetEndColumn(10)
-        .SetExecutionContextId(2)
-        .SetHash("hash0001")
-        .SetIsLiveEdit(true)
-        .SetSourceMapURL("usr/")
-        .SetHasSourceURL(true)
-        .SetIsModule(true)
-        .SetLength(34)
-        .SetCodeOffset(432)
-        .SetScriptLanguage("JavaScript")
-        .SetEmbedderName("hh");
+    parsed.SetIsLiveEdit(true);
+    SetAndCheckScriptFields(parsed, 10);
+    EXPECT_TRUE(parsed.HasIsLiveEdit());
+    EXPECT_TRUE(parsed.GetIsLiveEdit());
     
     std::unique_ptr<PtJson> json = parsed.ToJson();
     std::unique_ptr<PtJson> params;
@@ -318,6 +382,11 @@ HWTEST_F_L0(DebuggerEventsTest, ConsoleProfileFinishedToJsonTest)
         .SetSamples(std::vector<int32_t>{})
         .SetTimeDeltas(std::vector<int32_t>{});
     consoleProfileFinished.SetId("11").SetLocation(std::move(location)).SetProfile(std::move(profile)).SetTitle("001");
+    EXPECT_EQ(consoleProfileFinished.GetId(), "11");
+    EXPECT_NE(consoleProfileFinished.GetLocation(), nullptr);
+    EXPECT_NE(consoleProfileFinished.GetProfile(), nullptr);
+    ASSERT_TRUE(consoleProfileFinished.HasTitle());
+    EXPECT_EQ(consoleProfileFinished.GetTitle(), "001");
 
     std::unique_ptr<PtJson> json = consoleProfileFinished.ToJson();
     std::unique_ptr<PtJson> params;
@@ -349,6 +418,10 @@ HWTEST_F_L0(DebuggerEventsTest, ConsoleProfileStartedToJsonTest)
     auto location = std::make_unique<Location>();
     location->SetScriptId(17).SetLine(30);
     consoleProfileStarted.SetId("12").SetLocation(std::move(location)).SetTitle("002");
+    EXPECT_EQ(consoleProfileStarted.GetId(), "12");
+    EXPECT_NE(consoleProfileStarted.GetLocation(), nullptr);
+    ASSERT_TRUE(consoleProfileStarted.HasTitle());
+    EXPECT_EQ(consoleProfileStarted.GetTitle(), "002");
 
     std::unique_ptr<PtJson> json = consoleProfileStarted.ToJson();
     std::unique_ptr<PtJson> params;
@@ -384,6 +457,9 @@ HWTEST_F_L0(DebuggerEventsTest, PreciseCoverageDeltaUpdateToJsonTest)
         .SetResult(std::move(v))
         .SetTimestamp(77);
 
+    EXPECT_EQ(preciseCoverageDeltaUpdate.GetOccasion(), "percise");
+    EXPECT_EQ(preciseCoverageDeltaUpdate.GetTimestamp(), 77);
+    EXPECT_TRUE(preciseCoverageDeltaUpdate.GetResult()->empty());
     std::unique_ptr<PtJson> json = preciseCoverageDeltaUpdate.ToJson();
     std::unique_ptr<PtJson> params;
     ASSERT_EQ(json->GetObject("params", &params), Result::SUCCESS);
@@ -429,6 +505,7 @@ HWTEST_F_L0(DebuggerEventsTest, HeapStatsUpdateToJsonTest)
 
     HeapStatsUpdate heapStatsUpdate1;
     heapStatsUpdate1.SetStatsUpdate(std::vector<int32_t> {1, 12, 20});
+    EXPECT_EQ(*heapStatsUpdate1.GetStatsUpdate(), (std::vector<int32_t> {1, 12, 20}));
     json = heapStatsUpdate1.ToJson();
     ASSERT_EQ(json->GetObject("params", &params), Result::SUCCESS);
 }
@@ -437,6 +514,8 @@ HWTEST_F_L0(DebuggerEventsTest, LastSeenObjectIdToJsonTest)
 {
     LastSeenObjectId lastSeenObjectId;
     lastSeenObjectId.SetLastSeenObjectId(10).SetTimestamp(77);
+    EXPECT_EQ(lastSeenObjectId.GetLastSeenObjectId(), 10);
+    EXPECT_DOUBLE_EQ(lastSeenObjectId.GetTimestamp(), 77);
 
     std::unique_ptr<PtJson> json = lastSeenObjectId.ToJson();
     std::unique_ptr<PtJson> params;
@@ -455,6 +534,9 @@ HWTEST_F_L0(DebuggerEventsTest, ReportHeapSnapshotProgressToJsonTest)
 {
     ReportHeapSnapshotProgress reportHeapSnapshotProgress;
     reportHeapSnapshotProgress.SetDone(10).SetTotal(100);
+    EXPECT_EQ(reportHeapSnapshotProgress.GetDone(), 10);
+    EXPECT_EQ(reportHeapSnapshotProgress.GetTotal(), 100);
+    EXPECT_FALSE(reportHeapSnapshotProgress.GetFinished());
 
     std::unique_ptr<PtJson> json = reportHeapSnapshotProgress.ToJson();
     std::unique_ptr<PtJson> params;
@@ -472,6 +554,12 @@ HWTEST_F_L0(DebuggerEventsTest, BufferUsageToJsonTest)
 {
     BufferUsage bufferUsage;
     bufferUsage.SetPercentFull(17).SetEventCount(15).SetValue(12);
+    ASSERT_TRUE(bufferUsage.HasPercentFull());
+    EXPECT_DOUBLE_EQ(bufferUsage.GetPercentFull(), 17);
+    ASSERT_TRUE(bufferUsage.HasEventCount());
+    EXPECT_EQ(bufferUsage.GetEventCount(), 15);
+    ASSERT_TRUE(bufferUsage.HasValue());
+    EXPECT_DOUBLE_EQ(bufferUsage.GetValue(), 12);
 
     std::unique_ptr<PtJson> json = bufferUsage.ToJson();
     std::unique_ptr<PtJson> params;
@@ -523,6 +611,11 @@ HWTEST_F_L0(DebuggerEventsTest, TracingCompleteToJsonTest)
     tracingComplete.SetDataLossOccurred(true)
                     .SetTraceFormat(std::move(traceFormat))
                     .SetStreamCompression(std::move(streamCompression));
+    EXPECT_TRUE(tracingComplete.GetDataLossOccurred());
+    ASSERT_TRUE(tracingComplete.HasTraceFormat());
+    EXPECT_NE(tracingComplete.GetTraceFormat(), nullptr);
+    ASSERT_TRUE(tracingComplete.HasStreamCompression());
+    EXPECT_NE(tracingComplete.GetStreamCompression(), nullptr);
 
     std::unique_ptr<PtJson> json = tracingComplete.ToJson();
     std::unique_ptr<PtJson> params;
@@ -558,6 +651,9 @@ HWTEST_F_L0(DebuggerEventsTest, MixedStackToJsonTest)
     void * ptr = &a;
     p.emplace_back(std::move(ptr));
     mixedStack.SetNativePointers(std::move(p));
+    ASSERT_EQ(mixedStack.GetNativePointers()->size(), 1U);
+    EXPECT_EQ(mixedStack.GetNativePointers()->front(), &a);
+    EXPECT_EQ(mixedStack.GetCallFrames()->size(), 1U);
     std::unique_ptr<PtJson> json = mixedStack.ToJson();
     
     std::string method;
@@ -579,6 +675,7 @@ HWTEST_F_L0(DebuggerEventsTest, AddHeapSnapshotChunkToJsonTest)
 {
     AddHeapSnapshotChunk addHeapSnapshotChunk;
     addHeapSnapshotChunk.SetChunk("Chunk0001");
+    EXPECT_EQ(addHeapSnapshotChunk.GetChunk(), "Chunk0001");
 
     std::unique_ptr<PtJson> json = addHeapSnapshotChunk.ToJson();
     std::unique_ptr<PtJson> params;

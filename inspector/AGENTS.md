@@ -53,6 +53,8 @@ GetJsBacktrace 和 OperateJsDebugMessage 的失败路径可返回空字符串字
 
 ## 5. 验证与完成标准
 
+`InspectorConnectTest` 在 Linux 主机及 OHOS 设备上使用子进程验证动态与静态调试库入口的符号解析与调用转发。加载器状态只在该用例的子进程中生效，父进程通过 waitpid 检查退出状态。真实调试器也在独立子进程中启动并调用 StopDebug，避免污染父进程。连接测试的客户端完成后退出，父进程负责回收并校验结果。OHOS ARM32 的系统库可能把 dlsym 重定向到 __dlsym_time64，测试入口和链接选项需要同步。子进程在退出前调用可用的 gcov 接口写出计数。
+
 test/inspector_test.cpp 覆盖 StartDebug、socketpair 和 StopDebug，test/connect_server_test.cpp 覆盖连接服务。
 
 在 OpenHarmony 源码根目录执行

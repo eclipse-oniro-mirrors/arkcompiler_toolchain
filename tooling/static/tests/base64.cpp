@@ -46,6 +46,24 @@ static void CheckTestCase(std::string_view encoded, std::string_view decoded)
     ASSERT_EQ(decodedBuffer, decoded);
 }
 
+TEST_F(Base64DecoderTest, InvalidAlphabetLengthsAndPadding)
+{
+    std::string decoded;
+    for (auto text : {"a", "AA=A", "A===", "====", "Zm9v$g==", "Zm9v~g=="}) {
+        SCOPED_TRACE(text);
+        EXPECT_FALSE(Base64Decoder::Decode(text, decoded));
+    }
+    uint8_t bytes[] = {'A', 'A', 'A'};
+    for (size_t length : {0U, 3U}) {
+        Span<const uint8_t> input(bytes, length);
+        EXPECT_FALSE(Base64Decoder::DecodedSize(input));
+        uint8_t output[3] {};
+        EXPECT_FALSE(Base64Decoder::Decode(output, input));
+    }
+    ASSERT_TRUE(Base64Decoder::Decode("AAEC", decoded));
+    EXPECT_EQ(decoded, std::string({'\0', '\1', '\2'}));
+}
+
 TEST_F(Base64DecoderTest, TestDecoding)
 {
     for (auto [encoded, decoded] : TEST_CASES) {

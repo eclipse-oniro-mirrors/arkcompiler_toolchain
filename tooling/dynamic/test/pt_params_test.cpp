@@ -321,4 +321,101 @@ HWTEST_F_L0(PtParamsTest, StopTrackingHeapObjectsParamsNativeAddrToNodeIdMapTest
     params = StopTrackingHeapObjectsParams::Create(DispatchRequest(msg).GetParams());
     ASSERT_TRUE(params == nullptr);
 }
+
+HWTEST_F_L0(PtParamsTest, DebuggerOptionalFieldDefaults)
+{
+    GetPossibleBreakpointsParams possible;
+    EXPECT_FALSE(possible.HasEnd());
+    EXPECT_FALSE(possible.HasRestrictToFunction());
+    SetBreakpointByUrlParams breakpoint;
+    EXPECT_FALSE(breakpoint.HasUrl());
+    EXPECT_FALSE(breakpoint.HasUrlRegex());
+    EXPECT_FALSE(breakpoint.HasScriptHash());
+    ASSERT_TRUE(breakpoint.HasColumn());
+    EXPECT_EQ(breakpoint.GetColumn(), 0);
+    EXPECT_FALSE(RemoveBreakpointsByUrlParams().HasUrl());
+    EXPECT_FALSE(ResumeParams().HasTerminateOnResume());
+    EXPECT_FALSE(StepIntoParams().HasBreakOnAsyncCall());
+    EXPECT_FALSE(StepIntoParams().HasSkipList());
+    EXPECT_FALSE(StepOverParams().HasSkipList());
+    GetPropertiesParams properties;
+    EXPECT_FALSE(properties.HasOwnProperties());
+    EXPECT_FALSE(properties.HasAccessPropertiesOnly());
+    EXPECT_FALSE(properties.HasGeneratePreview());
+}
+
+HWTEST_F_L0(PtParamsTest, CallTargetsDoNotSetUnrelatedOptions)
+{
+    CallFunctionOnParams receiver;
+    EXPECT_FALSE(receiver.HasObjectId());
+    receiver.SetObjectId(8);
+    ASSERT_TRUE(receiver.HasObjectId());
+    EXPECT_EQ(receiver.GetObjectId(), 8);
+    EXPECT_FALSE(receiver.HasExecutionContextId());
+    EXPECT_FALSE(receiver.HasArguments());
+    EXPECT_FALSE(receiver.HasSilent());
+    EXPECT_FALSE(receiver.HasReturnByValue());
+    EXPECT_FALSE(receiver.HasGeneratePreview());
+    EXPECT_FALSE(receiver.HasUserGesture());
+    EXPECT_FALSE(receiver.HasAwaitPromise());
+    EXPECT_FALSE(receiver.HasObjectGroup());
+    EXPECT_FALSE(receiver.HasThrowOnSideEffect());
+
+    CallFunctionOnParams context;
+    context.SetExecutionContextId(4);
+    ASSERT_TRUE(context.HasExecutionContextId());
+    EXPECT_EQ(context.GetExecutionContextId(), 4);
+    EXPECT_FALSE(context.HasObjectId());
+}
+
+HWTEST_F_L0(PtParamsTest, ProfilerOptionsAndThresholds)
+{
+    EXPECT_FALSE(StartTrackingHeapObjectsParams().HasTrackAllocations());
+    StopTrackingHeapObjectsParams stop;
+    EXPECT_FALSE(stop.HasReportProgress());
+    EXPECT_FALSE(stop.HasTreatGlobalObjectsAsRoots());
+    EXPECT_FALSE(stop.HasCaptureNumericValue());
+    StartPreciseCoverageParams coverage;
+    EXPECT_FALSE(coverage.HasCallCount());
+    EXPECT_FALSE(coverage.HasDetailed());
+    EXPECT_FALSE(coverage.HasAllowTriggeredUpdates());
+    SetSamplingIntervalParams sampling;
+    sampling.SetInterval(1000);
+    EXPECT_EQ(sampling.GetInterval(), 1000);
+    SeriliazationTimeoutCheckEnableParams timeout;
+    timeout.SetThreshold(500);
+    EXPECT_EQ(timeout.GetThreshold(), 500);
+}
+
+HWTEST_F_L0(PtParamsTest, TraceStreamOptionsPreserveExplicitValues)
+{
+    StartParams trace;
+    EXPECT_FALSE(trace.HasCategories());
+    EXPECT_FALSE(trace.HasTraceConfig());
+    trace.SetOptions("record-until-full").SetBufferUsageReportingInterval(250).SetTransferMode("ReturnAsStream");
+    trace.SetStreamFormat("json").SetStreamCompression("gzip").SetPerfettoConfig("AA==").SetTracingBackend("auto");
+    ASSERT_TRUE(trace.HasOptions());
+    EXPECT_EQ(trace.GetOptions(), "record-until-full");
+    EXPECT_EQ(trace.GetBufferUsageReportingInterval(), 250);
+    ASSERT_TRUE(trace.HasTransferMode());
+    EXPECT_EQ(trace.GetTransferMode(), "ReturnAsStream");
+    ASSERT_TRUE(trace.HasStreamFormat());
+    EXPECT_EQ(trace.GetStreamFormat(), "json");
+    ASSERT_TRUE(trace.HasStreamCompression());
+    EXPECT_EQ(trace.GetStreamCompression(), "gzip");
+    ASSERT_TRUE(trace.HasPerfettoConfig());
+    EXPECT_EQ(trace.GetPerfettoConfig(), "AA==");
+    ASSERT_TRUE(trace.HasTracingBackend());
+    EXPECT_EQ(trace.GetTracingBackend(), "auto");
+
+    RecordClockSyncMarkerParams clock;
+    clock.SetSyncId("marker");
+    EXPECT_EQ(clock.GetSyncId(), "marker");
+    RequestMemoryDumpParams dump;
+    dump.SetDeterministic(false).SetLevelOfDetail("light");
+    ASSERT_TRUE(dump.HasDeterministic());
+    EXPECT_FALSE(dump.GetDeterministic());
+    ASSERT_TRUE(dump.HasLevelOfDetail());
+    EXPECT_EQ(dump.GetLevelOfDetail(), "light");
+}
 }  // namespace panda::test

@@ -53,6 +53,61 @@ protected:
     JSThread *thread {nullptr};
 };
 
+HWTEST_F_L0(PtTypesTest, AccessorDescriptorsRetainGetterAndSetter)
+{
+    PrivatePropertyDescriptor field;
+    EXPECT_FALSE(field.HasValue());
+    EXPECT_EQ(field.GetValue(), nullptr);
+    EXPECT_FALSE(field.HasGet());
+    EXPECT_EQ(field.GetGet(), nullptr);
+    EXPECT_FALSE(field.HasSet());
+    EXPECT_EQ(field.GetSet(), nullptr);
+    field.SetGet(std::make_unique<RemoteObject>()).SetSet(std::make_unique<RemoteObject>());
+    EXPECT_TRUE(field.HasGet());
+    EXPECT_TRUE(field.HasSet());
+    EXPECT_NE(field.GetGet(), nullptr);
+    EXPECT_NE(field.GetSet(), nullptr);
+    EXPECT_NE(field.GetGet(), field.GetSet());
+
+    panda::ecmascript::tooling::PropertyDescriptor property;
+    property.SetGet(std::make_unique<RemoteObject>()).SetSet(std::make_unique<RemoteObject>());
+    property.SetSymbol(std::make_unique<RemoteObject>()).SetWasThrown(false);
+    EXPECT_NE(property.GetGet(), nullptr);
+    EXPECT_NE(property.GetSet(), nullptr);
+    EXPECT_NE(property.GetSymbol(), nullptr);
+    ASSERT_TRUE(property.HasWasThrown());
+    EXPECT_FALSE(property.GetWasThrown());
+    EXPECT_FALSE(property.HasWritable());
+    EXPECT_FALSE(property.HasIsOwn());
+}
+
+HWTEST_F_L0(PtTypesTest, CallArgumentDistinguishesObjectIdFromSpecialNumber)
+{
+    CallArgument receiver;
+    receiver.SetObjectId(42);
+    ASSERT_TRUE(receiver.HasObjectId());
+    EXPECT_EQ(receiver.GetObjectId(), 42);
+    EXPECT_FALSE(receiver.HasValue());
+    EXPECT_TRUE(receiver.GetValue().IsEmpty());
+    EXPECT_FALSE(receiver.HasUnserializableValue());
+    CallArgument number;
+    number.SetUnserializableValue("NaN");
+    ASSERT_TRUE(number.HasUnserializableValue());
+    EXPECT_EQ(number.GetUnserializableValue(), "NaN");
+    EXPECT_FALSE(number.HasObjectId());
+}
+
+HWTEST_F_L0(PtTypesTest, ResolvedBreakpointKeepsScriptAndPosition)
+{
+    BreakpointReturnInfo resolved;
+    std::string id = "id:1:0:app.js";
+    resolved.SetId(id).SetScriptId(8).SetLineNumber(1).SetColumnNumber(0);
+    EXPECT_EQ(resolved.GetId(), id);
+    EXPECT_EQ(resolved.GetScriptId(), 8);
+    EXPECT_EQ(resolved.GetLineNumber(), 1);
+    EXPECT_EQ(resolved.GetColumnNumber(), 0);
+}
+
 HWTEST_F_L0(PtTypesTest, BreakpointDetailsToString)
 {
     BreakpointDetails input;
@@ -1209,5 +1264,119 @@ HWTEST_F_L0(PtTypesTest, DISABLED_InvalidUtf16DescriptionTest)
     SymbolRemoteObject symbolObj(ecmaVm, symbol);
     std::string symbolDesc = symbolObj.GetDescription();
     ASSERT_TRUE(symbolDesc.find(invalidStrInDebugger) != std::string::npos);
+}
+
+HWTEST_F_L0(PtTypesTest, ExceptionDetailsRetainSourceAndObject)
+{
+    ExceptionDetails details;
+    EXPECT_FALSE(details.HasException());
+    EXPECT_FALSE(details.HasUrl());
+    EXPECT_FALSE(details.HasScriptId());
+    ASSERT_TRUE(details.HasExecutionContextId());
+    EXPECT_EQ(details.GetExecutionContextId(), 0);
+    details.SetText("TypeError").SetLine(3).SetColumn(5).SetScriptId(8).SetUrl("main.js").SetExecutionContextId(2);
+    auto exception = std::make_unique<RemoteObject>();
+    auto *identity = exception.get();
+    details.SetException(std::move(exception));
+    EXPECT_EQ(details.GetText(), "TypeError");
+    EXPECT_EQ(details.GetLine(), 3);
+    EXPECT_EQ(details.GetColumn(), 5);
+    ASSERT_TRUE(details.HasScriptId());
+    EXPECT_EQ(details.GetScriptId(), 8);
+    ASSERT_TRUE(details.HasUrl());
+    EXPECT_EQ(details.GetUrl(), "main.js");
+    ASSERT_TRUE(details.HasExecutionContextId());
+    EXPECT_EQ(details.GetExecutionContextId(), 2);
+    ASSERT_TRUE(details.HasException());
+    EXPECT_EQ(details.GetException(), identity);
+}
+
+HWTEST_F_L0(PtTypesTest, SourceAndNativeRangesPreserveBoundaries)
+{
+    LocationRange range;
+    auto start = std::make_unique<ScriptPosition>();
+    auto end = std::make_unique<ScriptPosition>();
+    start->SetLine(2).SetColumn(1);
+    end->SetLine(4).SetColumn(0);
+    range.SetScriptId(3).SetStart(std::move(start)).SetEnd(std::move(end));
+    EXPECT_EQ(range.GetScriptId(), 3);
+    ASSERT_NE(range.GetStart(), nullptr);
+    ASSERT_NE(range.GetEnd(), nullptr);
+    EXPECT_EQ(range.GetStart()->GetLine(), 2);
+    EXPECT_EQ(range.GetEnd()->GetLine(), 4);
+
+    NativeRange native;
+    native.SetStart(0x100000000ULL).SetEnd(0x100000010ULL);
+    EXPECT_EQ(native.GetStart(), 0x100000000ULL);
+    EXPECT_EQ(native.GetEnd(), 0x100000010ULL);
+    SearchMatch match;
+    match.SetLine(3).SetLineContent("return value;");
+    EXPECT_EQ(match.GetLine(), 3);
+    EXPECT_EQ(match.GetLineContent(), "return value;");
+}
+
+HWTEST_F_L0(PtTypesTest, OptionalScopeLocationsAndFrameReturnValue)
+{
+    Scope local;
+    EXPECT_FALSE(local.HasStartLocation());
+    EXPECT_FALSE(local.HasEndLocation());
+    auto start = std::make_unique<Location>();
+    auto end = std::make_unique<Location>();
+    start->SetLine(1);
+    end->SetLine(5);
+    local.SetName("local").SetStartLocation(std::move(start)).SetEndLocation(std::move(end));
+    EXPECT_EQ(local.GetName(), "local");
+    ASSERT_TRUE(local.HasStartLocation());
+    ASSERT_TRUE(local.HasEndLocation());
+    EXPECT_EQ(local.GetStartLocation()->GetLine(), 1);
+    EXPECT_EQ(local.GetEndLocation()->GetLine(), 5);
+
+    CallFrame frame;
+    auto location = std::make_unique<Location>();
+    location->SetColumn(0);
+    frame.SetIsStaticFrame(true).SetFunctionLocation(std::move(location));
+    frame.SetReturnValue(std::make_unique<RemoteObject>());
+    EXPECT_TRUE(frame.GetIsStaticFrame());
+    ASSERT_NE(frame.GetFunctionLocation(), nullptr);
+    EXPECT_TRUE(frame.GetFunctionLocation()->HasColumn());
+    EXPECT_NE(frame.GetReturnValue(), nullptr);
+}
+
+HWTEST_F_L0(PtTypesTest, SamplingProfileKeepsPairedSamplesAndDeltas)
+{
+    ProfileNode node;
+    ASSERT_TRUE(node.HasHitCount());
+    EXPECT_EQ(node.GetHitCount(), 0);
+    EXPECT_FALSE(node.HasChildren());
+    EXPECT_FALSE(node.HasPositionTicks());
+    node.SetDeoptReason("none");
+    ASSERT_TRUE(node.HasDeoptReason());
+    EXPECT_EQ(node.GetDeoptReason(), "none");
+    Profile profile;
+    EXPECT_FALSE(profile.HasSamples());
+    EXPECT_FALSE(profile.HasTimeDeltas());
+    profile.SetSamples({2, 1}).SetTimeDeltas({30, 10});
+    ASSERT_TRUE(profile.HasSamples());
+    ASSERT_TRUE(profile.HasTimeDeltas());
+    EXPECT_EQ(*profile.GetSamples(), (std::vector<int32_t> {2, 1}));
+    EXPECT_EQ(*profile.GetTimeDeltas(), (std::vector<int32_t> {30, 10}));
+}
+
+HWTEST_F_L0(PtTypesTest, TraceConfigDistinguishesDisabledFromMissing)
+{
+    TraceConfig config;
+    EXPECT_FALSE(config.HasIncludedCategories());
+    EXPECT_FALSE(config.HasExcludedCategories());
+    EXPECT_FALSE(config.HasSyntheticDelays());
+    config.SetRecordMode("recordContinuously").SetEnableSampling(false).SetEnableSystrace(true);
+    config.SetEnableArgumentFilter(false);
+    ASSERT_TRUE(config.HasRecordMode());
+    EXPECT_EQ(config.GetRecordMode(), "recordContinuously");
+    ASSERT_TRUE(config.HasEnableSampling());
+    EXPECT_FALSE(config.GetEnableSampling());
+    ASSERT_TRUE(config.HasEnableSystrace());
+    EXPECT_TRUE(config.GetEnableSystrace());
+    ASSERT_TRUE(config.HasEnableArgumentFilter());
+    EXPECT_FALSE(config.GetEnableArgumentFilter());
 }
 }  // namespace panda::test

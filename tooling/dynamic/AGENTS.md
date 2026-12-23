@@ -72,6 +72,8 @@ prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 \
 prebuilts/build-tools/linux-x86/bin/ninja -w dupbuild=warn -C out/rk3568 'arkcompiler/toolchain:ark_toolchain_dynamic_host_packages'
 ```
 
+`DebuggerClientTest` 通过 `runtime_properties.abc` 检查容器属性、分页和不同类型的 this 值。原生回调中通过 `ThreadManagedScope` 保护栈遍历和句柄创建。调整脚本时核对 `test/BUILD.gn` 和仓库根目录的 `test/resource/tooling/ohos_test.xml`。`tcp_server_test.cpp` 直接列入 `sources`，在 OHOS 设备和 Linux 主机上使用本地套接字对，避免占用固定 TCP 端口。多会话用例记录实际创建的工作线程，在删除会话前等待它退出。
+
 主机套件分别覆盖核心调试（DebuggerTest）、入口（DebuggerEntryTest）、C 解释器（DebuggerCInterpTest）及两种客户端（DebuggerClientTest、DebuggerCIntClientTest）。client 类 UT 的 fork 子进程建会话使用 test/client_utils/test_util.cpp 的 `CreateSessionWithRetry`（先等待 debugger 就绪，失败按间隔重试），不得改回单次失败即 FATAL——host 侧调试器就绪时序不稳定。
 
 在已配置的 ark_standalone_build 根目录执行

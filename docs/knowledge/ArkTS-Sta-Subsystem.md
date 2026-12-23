@@ -140,6 +140,8 @@ Where to look（任务→入口）：
 
 ### 验证闭环
 
+`arkinspector_tests` 中的 `DebuggerStateTest` 验证静态调试器启停、协议分发和 Unix 套接字握手。持有对象仓库的调试线程对象在受管作用域内析构。异常暂停期间还会检查属性查询、无效栈帧求值和恢复事件。缓存方法求值用例执行内存中加载的 Sample.value，校验整数返回值和异常状态。`ProtocolTypesTest` 验证采样结果中线程、节点和时间增量的序列化。
+
 从 OpenHarmony 源码根目录构建组件。在已有 rk3568 构建图的 Linux x86_64 主机上，第二条命令请求执行 arkinspector_tests。以测试日志确认实际运行的用例。
 
 ```bash

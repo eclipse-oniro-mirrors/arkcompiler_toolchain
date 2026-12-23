@@ -58,6 +58,8 @@ test/ 下的 websocket_test.cpp、frame_builder_test.cpp、http_decoder_test.cpp
 ./build.sh --product-name rk3568 --build-target connectserver_debugger
 ```
 
+OHOS 设备和 Linux 主机的 `WebSocketTest` 在 `test/BUILD.gn` 同时开启 `WEBSOCKET_TEST_WRAP_IO` 和对应的 `--wrap` 选项。故障注入仅作用于指定线程的下一次匹配调用。日志格式测试直接检查隐私标记的移除结果，在启用 HiLog 的设备上无需捕获标准输出。
+
 在已有 rk3568 构建图的 Linux x86_64 主机上，从 OpenHarmony 源码根目录运行单测
 
 ```bash

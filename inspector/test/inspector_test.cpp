@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 #include "inspector/inspector.h"
+#include "inspector_test_state.h"
 
 using namespace OHOS::ArkCompiler::Toolchain;
 
@@ -37,6 +38,8 @@ public:
     void TearDown() override {}
 
 #if defined(OHOS_PLATFORM)
+    static void CheckStartDebug();
+
 static constexpr char COMPONENT_NAME[] = "connected";
 static constexpr int  UNSTANCE_ID = 12345;
 static constexpr int  UNSTANCE_ID_0 = 0;
@@ -54,9 +57,9 @@ static constexpr int SOCKETFD_MINUS_ONE = -1;
 #endif
 };
 
-HWTEST_F(InspectorTest, StartDebugTest001, testing::ext::TestSize.Level0)
-{
 #if defined(OHOS_PLATFORM)
+void InspectorTest::CheckStartDebug()
+{
     void* vm = nullptr;
     DebuggerPostTask debuggerPostTask = [](std::function<void()>&& task) {
         task();
@@ -82,6 +85,14 @@ HWTEST_F(InspectorTest, StartDebugTest001, testing::ext::TestSize.Level0)
 
     res = StartDebug(COMPONENT_NAME, vm, IS_DEBUG_MODE_TRUE, UNSTANCE_ID, debuggerPostTask, PORT_65535);
     EXPECT_TRUE(res);
+    StopDebug(vm);
+}
+#endif
+
+HWTEST_F(InspectorTest, StartDebugTest001, testing::ext::TestSize.Level0)
+{
+#if defined(OHOS_PLATFORM)
+    CheckInChild(CheckStartDebug);
 #endif
 }
 

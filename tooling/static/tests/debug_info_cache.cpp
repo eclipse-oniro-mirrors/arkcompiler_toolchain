@@ -30,6 +30,12 @@
 #include "include/thread_scopes.h"
 #include "runtime/include/coretypes/tagged_value.h"
 
+#include "debugger/breakpoint.h"
+#include "debugger/breakpoint_storage.h"
+#include "evaluation/evaluation_engine.h"
+#include "hybrid/hybrid_frame_info.h"
+#include "hybrid/static_frame_provider.h"
+#include "runtime/interpreter/frame.h"
 #include "test_frame.h"
 
 // NOLINTBEGIN
@@ -495,6 +501,169 @@ TEST_F(DebugInfoCacheTest, SameSourceNameUsesPandaFileIdentity)
 
     auto secondLines = cache.GetValidLineNumbers(SAME_SOURCE_FILE_NAME, SAME_SECOND_ASM_FILE_NAME, 0, 100, false);
     ASSERT_EQ(secondLines, (std::set<int32_t> {30, 31}));
+}
+
+namespace {
+class ConditionEvaluator final : public EvaluationEngine {
+public:
+    Expected<std::tuple<TypedValue, ObjectHeader *, std::string>, Error> EvaluateExpression(
+        uint32_t frame, const ExpressionWrapper &code, Method **) override
+    {
+        EXPECT_EQ(frame, 0U);
+        EXPECT_EQ(code, "condition");
+        ++calls;
+        if (fail) {
+            return Unexpected(Error(Error::Type::FRAME_NOT_FOUND, "no frame"));
+        }
+        return std::make_tuple(value, static_cast<ObjectHeader *>(nullptr), std::string());
+    }
+
+    TypedValue value = TypedValue::U1(true);
+    bool fail = false;
+    size_t calls = 0;
+};
+}  // namespace
+
+TEST_F(DebugInfoCacheTest, ActivatingAndRemovingIndependentBreakpoints)
+{
+    auto match = [](auto, auto file) { return file == ASM_FILE_NAME; };
+    PtLocation first(ASM_FILE_NAME, methodFoo->GetFileId(), 5U);
+    PtLocation second(ASM_FILE_NAME, methodFoo->GetFileId(), 10U);
+    BreakpointStorage storage;
+    SourceFileSet files;
+    ConditionEvaluator evaluator;
+    constexpr int unmappedLine = 999;
+    EXPECT_FALSE(storage.SetBreakpoint(match, unmappedLine, files, nullptr, cache));
+    auto id = storage.SetBreakpoint(match, 4, files, nullptr, cache);
+    auto otherId = storage.SetBreakpoint(match, 6, files, nullptr, cache);
+    ASSERT_TRUE(id);
+    ASSERT_TRUE(otherId);
+    EXPECT_NE(*id, *otherId);
+    EXPECT_TRUE(storage.ShouldStopAtBreakpoint(first, evaluator));
+    EXPECT_TRUE(storage.HasPlainBreakpointAt(second));
+    storage.SetBreakpointsActive(false);
+    EXPECT_FALSE(storage.ShouldStopAtBreakpoint(first, evaluator));
+    EXPECT_FALSE(storage.HasPlainBreakpointAt(first));
+    EXPECT_TRUE(storage.HasPlainBreakpointAt(first, true));
+    storage.SetBreakpointsActive(true);
+    storage.RemoveBreakpoint(*id);
+    EXPECT_FALSE(storage.HasPlainBreakpointAt(first));
+    EXPECT_TRUE(storage.HasPlainBreakpointAt(second));
+    auto replacement = storage.SetBreakpoint(match, 4, files, nullptr, cache);
+    ASSERT_TRUE(replacement);
+    storage.RemoveBreakpoints([&first](const PtLocation &loc) { return loc == first; });
+    EXPECT_TRUE(storage.GetBreakpointsByLocation(first).empty());
+    EXPECT_EQ(storage.GetBreakpointsByLocation(second), std::vector<BreakpointId> {*otherId});
+    storage.Reset();
+    EXPECT_FALSE(storage.ShouldStopAtBreakpoint(second, evaluator));
+    EXPECT_EQ(evaluator.calls, 0U);
+}
+
+TEST_F(DebugInfoCacheTest, ConditionalEvaluationSkipsInvalidResultOnLaterHits)
+{
+    BreakpointStorage storage;
+    SourceFileSet files;
+    std::string condition = "condition";
+    auto match = [](auto, auto file) { return file == ASM_FILE_NAME; };
+    constexpr int conditionLine = 4;
+    ASSERT_TRUE(storage.SetBreakpoint(match, conditionLine, files, &condition, cache));
+    PtLocation hit(ASM_FILE_NAME, methodFoo->GetFileId(), 5U);
+    ConditionEvaluator evaluator;
+    EXPECT_FALSE(storage.HasPlainBreakpointAt(hit));
+    evaluator.fail = true;
+    EXPECT_FALSE(storage.ShouldStopAtBreakpoint(hit, evaluator));
+    evaluator.fail = false;
+    EXPECT_TRUE(storage.ShouldStopAtBreakpoint(hit, evaluator));
+    evaluator.value = TypedValue::U1(false);
+    EXPECT_FALSE(storage.ShouldStopAtBreakpoint(hit, evaluator));
+    evaluator.value = TypedValue::I32(1);
+    EXPECT_FALSE(storage.ShouldStopAtBreakpoint(hit, evaluator));
+    evaluator.value = TypedValue::U1(true);
+    EXPECT_FALSE(storage.ShouldStopAtBreakpoint(hit, evaluator));
+    EXPECT_EQ(evaluator.calls, 4U);
+}
+
+TEST_F(DebugInfoCacheTest, ResolveBreakpointsAfterModuleLoad)
+{
+    auto match = [](auto, auto file) { return file == ASM_FILE_NAME; };
+    auto files = cache.GetPandaFiles(match);
+    ASSERT_EQ(files.size(), 1U);
+    auto *debugInfo = cache.GetDebugInfoByFilename(ASM_FILE_NAME);
+    ASSERT_NE(debugInfo, nullptr);
+    EXPECT_EQ(cache.GetDebugInfo(files.front()), debugInfo);
+    EXPECT_EQ(cache.GetDebugInfoByFilename("missing.abc"), nullptr);
+    DebugInfoCache empty;
+    EXPECT_EQ(empty.GetSourceFile(methodFoo), nullptr);
+    EXPECT_EQ(empty.GetUserSourceFile(methodFoo), nullptr);
+    EXPECT_NE(cache.GetSourceFile(methodFoo), nullptr);
+    EXPECT_NE(cache.GetUserSourceFile(methodFoo), nullptr);
+    SourceFileSet sources;
+    std::string condition = "condition";
+    BreakpointStorage storage;
+    auto id = storage.SetBreakpoint(match, 4, sources, &condition, empty);
+    ASSERT_TRUE(id);
+    PtLocation hit(ASM_FILE_NAME, methodFoo->GetFileId(), 5U);
+    EXPECT_TRUE(storage.GetBreakpointsByLocation(hit).empty());
+    storage.ResolveBreakpoints(*files.front(), debugInfo);
+    storage.ResolveBreakpoints(*files.front(), debugInfo);
+    EXPECT_EQ(storage.GetBreakpointsByLocation(hit), std::vector<BreakpointId> {*id});
+
+    std::unordered_multimap<PtLocation, BreakpointId, HashLocation> locations;
+    constexpr BreakpointId plainId = 5;
+    constexpr BreakpointId excludedId = 6;
+    constexpr int breakpointLine = 4;
+    Breakpoint plain(plainId, match, breakpointLine, true);
+    EXPECT_TRUE(plain.TryResolve(*files.front(), debugInfo, locations));
+    EXPECT_EQ(locations.count(hit), 1U);
+    Breakpoint excluded(excludedId, [](auto, auto) { return false; }, breakpointLine, true);
+    constexpr int missingLine = 999;
+    constexpr int pendingId = 7;
+    Breakpoint pending(pendingId, match, missingLine, true);
+    EXPECT_FALSE(pending.TryResolve(*files.front(), debugInfo, locations));
+    EXPECT_FALSE(excluded.TryResolve(*files.front(), debugInfo, locations));
+    EXPECT_EQ(locations.size(), 1U);
+}
+
+TEST_F(DebugInfoCacheTest, ExtractStaticInterpreterFrame)
+{
+    ScopedManagedCodeThread managed(thread_);
+    StaticFrameProvider provider(cache);
+    panda::tooling::hybrid_step::UnifiedFrameInfo info;
+    info.hasInfo = true;
+    EXPECT_FALSE(provider.ExtractFrameInfo(nullptr, info));
+    EXPECT_FALSE(info.hasInfo);
+    arkplatform::StaticFrameInfo input;
+    EXPECT_FALSE(provider.ExtractFrameInfo(&input, info));
+    input.methodPtr = methodFoo;
+    EXPECT_FALSE(provider.ExtractFrameInfo(&input, info));
+
+    auto *allocator = thread_->GetStackFrameAllocator();
+    auto regs = methodFoo->GetNumVregs() + methodFoo->GetNumArgs();
+    auto *frame = CreateFrame(allocator, Frame::GetActualSize<false>(regs), methodFoo, nullptr, regs,
+                              methodFoo->GetNumArgs());
+    ASSERT_NE(frame, nullptr);
+    StaticFrameHandler handler(frame);
+    for (uint32_t i = 0; i < regs; ++i) {
+        handler.GetVReg(i).SetPrimitive(static_cast<int64_t>(i));
+    }
+    frame->GetAccAsVReg().SetPrimitive(0);
+    frame->SetBytecodeOffset(2U);
+    input.framePtr = frame;
+    DebugInfoCache empty;
+    EXPECT_FALSE(StaticFrameProvider(empty).ExtractFrameInfo(&input, info));
+    bool extracted = provider.ExtractFrameInfo(&input, info);
+    DestroyFrame(allocator, frame);
+    ASSERT_TRUE(extracted);
+    EXPECT_TRUE(info.hasInfo);
+    EXPECT_TRUE(info.isStaticFrame);
+    EXPECT_EQ(info.methodName, "foo");
+    EXPECT_NE(info.sourceFile.find(ASM_FILE_NAME), std::string::npos);
+    constexpr int expectedLine = 2;
+    EXPECT_EQ(info.lineNumber, expectedLine);
+    ASSERT_EQ(info.scopeChain.size(), 2U);
+    using ScopeType = panda::tooling::hybrid_step::UnifiedScope::Type;
+    EXPECT_EQ(info.scopeChain.front().type, ScopeType::LOCAL);
+    EXPECT_EQ(info.scopeChain.back().type, ScopeType::GLOBAL);
 }
 
 }  // namespace ark::tooling::inspector::test

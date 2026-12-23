@@ -160,4 +160,21 @@ HWTEST_F_L0(FrameInfoExtractorTest, ExtractFrameInfoWithNullFramePtrTest)
     bool result = ext.ExtractStaticFrameInfo(nullptr, info);
     EXPECT_FALSE(result);
 }
+
+HWTEST_F_L0(FrameInfoExtractorTest, EmptyProvidersClearPreviousResult)
+{
+    auto &extractor = panda::tooling::hybrid_step::FrameInfoExtractor::Get();
+    panda::tooling::hybrid_step::UnifiedFrameInfo info;
+    extractor.RegisterProvider(true, nullptr, nullptr);
+    info.hasInfo = true;
+    EXPECT_FALSE(extractor.ExtractStaticFrameInfo(&info, info));
+    EXPECT_FALSE(info.hasInfo);
+    EXPECT_TRUE(info.isStaticFrame);
+    extractor.RegisterProvider(false, &info, nullptr);
+    info.hasInfo = true;
+    EXPECT_FALSE(extractor.ExtractDynamicFrameInfo(&info, &info, info));
+    extractor.UnregisterProvider(&info);
+    EXPECT_FALSE(info.hasInfo);
+    EXPECT_FALSE(info.isStaticFrame);
+}
 } // namespace panda::test

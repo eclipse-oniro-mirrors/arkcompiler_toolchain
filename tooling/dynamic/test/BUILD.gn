@@ -61,6 +61,7 @@ test_js_files = [
   "branch",
   "common_func",
   "watch_variable",
+  "runtime_properties",
   "smart_stepInto",
   "promise",
   "variable_properties_with_range",
@@ -100,9 +101,9 @@ ohos_shared_library("debugger_entry") {
   foreach(file, test_js_files) {
     deps += [ ":gen_${file}_abc" ]
   }
-  external_deps = [ 
+  external_deps = [
+    "ets_runtime:libark_jsruntime",
     "libuv:uv",
-    "ets_runtime:libark_jsruntime"
   ]
   if (enable_hilog) {
     external_deps += [ "hilog:libhilog" ]
@@ -188,9 +189,9 @@ host_unittest_action("DebuggerEntryTest") {
   # hiviewdfx libraries
   external_deps = hiviewdfx_ext_deps
   external_deps += [
+    "bounds_checking_function:libsec_shared",
     "cJSON:cjson_static",
     "ets_runtime:libark_jsruntime",
-    "bounds_checking_function:libsec_shared",
     "icu:shared_icui18n",
     "icu:shared_icuuc",
     "libuv:uv",
@@ -216,10 +217,12 @@ host_unittest_action("DebuggerTest") {
     "dom_impl_test.cpp",
     "frame_info_extractor_test.cpp",
     "heapprofiler_impl_test.cpp",
+    "hybrid_single_stepper_test.cpp",
     "js_pt_hooks_test.cpp",
     "overlay_impl_test.cpp",
     "page_impl_test.cpp",
     "profiler_impl_test.cpp",
+    "protocol_branches_test.cpp",
     "protocol_handler_test.cpp",
     "pt_base64_test.cpp",
     "pt_json_test.cpp",
@@ -230,7 +233,6 @@ host_unittest_action("DebuggerTest") {
     "runtime_impl_test.cpp",
     "target_impl_test.cpp",
     "tracing_impl_test.cpp",
-    "hybrid_single_stepper_test.cpp",
   ]
 
   configs = [ ":debug_api_test" ]
@@ -239,6 +241,7 @@ host_unittest_action("DebuggerTest") {
 
   # hiviewdfx libraries
   external_deps = hiviewdfx_ext_deps
+
   # libuv should be before libark_jsruntime
   # because there are libuv weak symbols in libark_jsruntime
   # and libuv should be loaded before their resolution
@@ -277,9 +280,9 @@ host_unittest_action("DebuggerCInterpTest") {
   # hiviewdfx libraries
   external_deps = hiviewdfx_ext_deps
   external_deps += [
+    "bounds_checking_function:libsec_shared",
     "cJSON:cjson_static",
     "ets_runtime:libark_jsruntime",
-    "bounds_checking_function:libsec_shared",
     "icu:shared_icui18n",
     "icu:shared_icuuc",
     "libuv:uv",
@@ -292,10 +295,25 @@ host_unittest_action("DebuggerClientTest") {
 
   sources = [
     # test file
+    "client_state_test.cpp",
     "client_utils/test_list.cpp",
     "client_utils/test_util.cpp",
     "debugger_client_test.cpp",
+    "dynamic_frame_test.cpp",
+    "tcp_server_test.cpp",
   ]
+
+  if (is_ohos || is_linux) {
+    ldflags = [
+      "-Wl,--wrap=socket",
+      "-Wl,--wrap=bind",
+      "-Wl,--wrap=listen",
+      "-Wl,--wrap=accept",
+      "-Wl,--wrap=read",
+      "-Wl,--wrap=strncpy_s",
+      "-Wl,--wrap=uv_thread_create",
+    ]
+  }
 
   test_abc_dir = "/data/test/"
   test_label = get_label_info(":${target_name}", "label_with_toolchain")
@@ -316,6 +334,7 @@ host_unittest_action("DebuggerClientTest") {
 
   deps = [
     ":debugger_client_resource",
+    "$toolchain_root/websocket:libwebsocket_server",
     "..:libark_ecma_debugger_test",
     "../client:libark_client_set",
   ]
@@ -407,17 +426,20 @@ group("debugger_client_resource") {
   }
 }
 
-group("unittest") {
-  testonly = true
+# Device tests are collected from the default toolchain.
+if (current_toolchain == default_toolchain) {
+  group("unittest") {
+    testonly = true
 
-  # deps file
-  deps = [
-    ":DebuggerCIntClientTest",
-    ":DebuggerCInterpTest",
-    ":DebuggerClientTest",
-    ":DebuggerEntryTest",
-    ":DebuggerTest",
-  ]
+    # deps file
+    deps = [
+      ":DebuggerCIntClientTest",
+      ":DebuggerCInterpTest",
+      ":DebuggerClientTest",
+      ":DebuggerEntryTest",
+      ":DebuggerTest",
+    ]
+  }
 }
 
 group("host_unittest") {

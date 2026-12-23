@@ -90,4 +90,17 @@ HWTEST_F_L0(HybridSingleStepperTest, ResetHybridSingleStepFlagTest)
     result = stepper.GetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC);
     EXPECT_FALSE(result);
 }
+
+HWTEST_F_L0(HybridSingleStepperTest, UnknownDirectionPreservesBothFlags)
+{
+    auto &stepper = HybridSingleStepper::GetInstance();
+    const auto unknown = static_cast<HybridStepDirection>(-1);
+    stepper.SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, true);
+    stepper.SetHybridSingleStepFlag(HybridStepDirection::DYNAMIC_TO_STATIC, false);
+    stepper.SetHybridSingleStepFlag(unknown, true);
+    EXPECT_FALSE(stepper.GetHybridSingleStepFlag(unknown));
+    EXPECT_TRUE(stepper.GetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC));
+    EXPECT_FALSE(stepper.GetHybridSingleStepFlag(HybridStepDirection::DYNAMIC_TO_STATIC));
+    stepper.SetHybridSingleStepFlag(HybridStepDirection::STATIC_TO_DYNAMIC, false);
+}
 } // namespace panda::test

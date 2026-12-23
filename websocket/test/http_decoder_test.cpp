@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2023 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -279,6 +279,29 @@ HWTEST_F(HttpDecoderTest, TestAbnormalResponseDecode, testing::ext::TestSize.Lev
     ASSERT_EQ(parsed.connection, "");
     ASSERT_EQ(parsed.upgrade, "");
     ASSERT_EQ(parsed.secWebSocketAccept, "");
+}
+
+TEST_F(HttpDecoderTest, EmptyHeaderValuesAndTruncatedRequestLines)
+{
+    for (auto text : {"GET / ", "GET / \r\nConnection: \r\nUpgrade: "}) {
+        HttpRequest parsed;
+        ASSERT_TRUE(HttpRequest::Decode(text, parsed));
+        EXPECT_TRUE(parsed.version.empty());
+        EXPECT_TRUE(parsed.connection.empty());
+        EXPECT_TRUE(parsed.upgrade.empty());
+    }
+}
+
+TEST_F(HttpDecoderTest, StatusWithoutReasonRequiresLineTerminator)
+{
+    HttpResponse parsed;
+    ASSERT_TRUE(HttpResponse::Decode("HTTP/1.1  101\r\n", parsed));
+    EXPECT_EQ(parsed.status, "101");
+    for (auto text : {"HTTP/1.1   ", "HTTP/1.1 101"}) {
+        ASSERT_TRUE(HttpResponse::Decode(text, parsed));
+        EXPECT_EQ(parsed.version, "HTTP/1.1");
+        EXPECT_TRUE(parsed.status.empty());
+    }
 }
 
 }  // namespace panda::test
