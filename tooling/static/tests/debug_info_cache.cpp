@@ -256,13 +256,13 @@ protected:
 
     static constexpr const char *ASM_FILE_NAME = "source.abc";
     static constexpr const char *SECOND_ASM_FILE_NAME = "second-source.abc";
-    static constexpr const char *SAME_SOURCE_FILE_NAME = "same-source.ets";
+    static constexpr const char *SAME_SOURCE_FILE_NAME = "same-source.ats";
     static constexpr const char *SAME_FIRST_ASM_FILE_NAME = "same-source-first.abc";
     static constexpr const char *SAME_SECOND_ASM_FILE_NAME = "same-source-second.abc";
     static constexpr const char *SHADOW_ASM_FILE_NAME = "shadow-source.abc";
     // Non-empty source file name routes the shadow methods through the real debug-info extractor:
     // disassembly-derived line numbers are text positions and would collide with Test.foo's lines
-    static constexpr const char *SHADOW_SOURCE_FILE_NAME = "shadow-source.ets";
+    static constexpr const char *SHADOW_SOURCE_FILE_NAME = "shadow-source.ats";
     // This test intentionally sets empty source file name to ensure that disassembly is used for debug info
     static constexpr const char *SOURCE_FILE_NAME = "";
     static DebugInfoCache cache;

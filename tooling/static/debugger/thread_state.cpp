@@ -23,6 +23,7 @@
 #include "libarkbase/macros.h"
 #include "breakpoint.h"
 #include "error.h"
+#include "source_file.h"
 #include "types/numeric_id.h"
 #include "tooling/hybrid_step/hybrid_single_stepper.h"
 
@@ -226,7 +227,7 @@ bool ThreadState::OnMethodEntry()
 
 bool ThreadState::IsUserSourceFile(std::string_view file)
 {
-    return file.find(".ets") != std::string_view::npos;
+    return IsArkTsSourceFile(file);
 }
 
 void ThreadState::UpdateLineNumber(int32_t lineNumber)

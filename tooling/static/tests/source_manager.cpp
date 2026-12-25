@@ -18,6 +18,7 @@
 #include "include/runtime.h"
 #include "include/runtime_options.h"
 #include "source_manager.h"
+#include "source_file.h"
 
 // NOLINTBEGIN
 
@@ -37,6 +38,30 @@ protected:
     }
 
     SourceManager sm_;
+
+    void CheckSameNameSourceFilesUseStableScriptIds(std::string_view sourceFile)
+    {
+        auto first = sm_.GetScriptId(sourceFile, "modules/first.abc");
+        ASSERT_TRUE(first.second);
+        auto second = sm_.GetScriptId(sourceFile, "modules/second.abc");
+        ASSERT_TRUE(second.second);
+        ASSERT_NE(first.first, second.first);
+
+        auto firstAgain = sm_.GetScriptId(sourceFile, "modules/first.abc");
+        ASSERT_FALSE(firstAgain.second);
+        ASSERT_EQ(firstAgain.first, first.first);
+
+        ASSERT_EQ(sm_.GetSourceFileName(first.first), sourceFile);
+        ASSERT_EQ(sm_.GetSourceFileName(second.first), sourceFile);
+
+        auto firstInfo = sm_.GetScript(first.first);
+        ASSERT_EQ(firstInfo.fileName, sourceFile);
+        ASSERT_EQ(firstInfo.identity, "modules/first.abc");
+
+        auto secondInfo = sm_.GetScript(second.first);
+        ASSERT_EQ(secondInfo.fileName, sourceFile);
+        ASSERT_EQ(secondInfo.identity, "modules/second.abc");
+    }
 };
 
 void RunManagedThread(std::atomic<bool> *sync_flag, [[maybe_unused]] PtThread *thread)
@@ -91,28 +116,21 @@ TEST_F(SourceManagerTest, General)
 
 TEST_F(SourceManagerTest, SameNameSourceFilesUseStableScriptIds)
 {
-    constexpr std::string_view SOURCE_FILE = "main.ets";
+    CheckSameNameSourceFilesUseStableScriptIds("main.ets");
+    CheckSameNameSourceFilesUseStableScriptIds("main.ats");
+}
 
-    auto first = sm_.GetScriptId(SOURCE_FILE, "modules/first.abc");
-    ASSERT_TRUE(first.second);
-    auto second = sm_.GetScriptId(SOURCE_FILE, "modules/second.abc");
-    ASSERT_TRUE(second.second);
-    ASSERT_NE(first.first, second.first);
-
-    auto firstAgain = sm_.GetScriptId(SOURCE_FILE, "modules/first.abc");
-    ASSERT_FALSE(firstAgain.second);
-    ASSERT_EQ(firstAgain.first, first.first);
-
-    ASSERT_EQ(sm_.GetSourceFileName(first.first), SOURCE_FILE);
-    ASSERT_EQ(sm_.GetSourceFileName(second.first), SOURCE_FILE);
-
-    auto firstInfo = sm_.GetScript(first.first);
-    ASSERT_EQ(firstInfo.fileName, SOURCE_FILE);
-    ASSERT_EQ(firstInfo.identity, "modules/first.abc");
-
-    auto secondInfo = sm_.GetScript(second.first);
-    ASSERT_EQ(secondInfo.fileName, SOURCE_FILE);
-    ASSERT_EQ(secondInfo.identity, "modules/second.abc");
+TEST(StaticSourceFileTest, RecognizesEtsAndAtsSourceFiles)
+{
+    ASSERT_TRUE(IsArkTsSourceFile("main.ets"));
+    ASSERT_TRUE(IsArkTsSourceFile("main.ats"));
+    ASSERT_TRUE(IsArkTsSourceFile("/project/entry/main.ats"));
+    ASSERT_FALSE(IsArkTsSourceFile("/work/pkg.ets/main.pa"));
+    ASSERT_FALSE(IsArkTsSourceFile("/work/pkg.ats/main.pa"));
+    ASSERT_FALSE(IsArkTsSourceFile("disasm://migration.ets/main.abc:128"));
+    ASSERT_FALSE(IsArkTsSourceFile("disasm://migration.ats/main.abc:128"));
+    ASSERT_FALSE(IsArkTsSourceFile("main.ts"));
+    ASSERT_FALSE(IsArkTsSourceFile(""));
 }
 
 }  // namespace ark::tooling::inspector::test

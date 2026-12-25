@@ -23,7 +23,7 @@ async_stack_promise_test_abc = "$target_gen_dir/AsyncStackPromiseTest.abc"
 
 action("async_stack_promise_test_abc") {
   script = "//arkcompiler/ets_runtime/script/run_ark_executable.py"
-  inputs = [ "AsyncStackPromiseTest.ets" ]
+  inputs = [ "AsyncStackPromiseTest.ats" ]
   outputs = [ async_stack_promise_test_abc ]
 
   if (ark_standalone_build) {
@@ -38,7 +38,7 @@ action("async_stack_promise_test_abc") {
     "--script-args",
     string_join(" ",
                 [
-                  "--extension=ets",
+                  "--extension=ats",
                   "--opt-level=0",
                   "--debug-info",
                   "--output=" + rebase_path(async_stack_promise_test_abc),

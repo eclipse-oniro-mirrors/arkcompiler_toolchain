@@ -36,6 +36,7 @@
 
 #include "error.h"
 #include "evaluation/base64.h"
+#include "source_file.h"
 #include "tooling/sampler/samples_record.h"
 #include "tooling/inspector/debugger_arkapi.h"
 #include "types/remote_object.h"
@@ -237,7 +238,7 @@ void Inspector::MethodEntry(PtThread thread, Method *method)
         if (sourceFiles_.find(file) == sourceFiles_.end()) {
             os::memory::LockHolder sourceFilesLock(sourceFilesMutex_);
             sourceFiles_.emplace(file, true);
-            if (file.find(".ets") != std::string_view::npos && !debuggableThread->IsEvaluating()) {
+            if (IsArkTsSourceFile(file) && !debuggableThread->IsEvaluating()) {
                 debuggableThread->BreakOnStart();
             }
         }
@@ -305,8 +306,9 @@ void Inspector::SingleStep(PtThread thread, Method *method, const PtLocation &lo
     os::memory::ReadLockHolder lock(debuggerEventsLock_);
 
     auto sourceFile = debugInfoCache_.GetUserSourceFile(method);
-    // NOTE(fangting, #IC98Z2): etsstdlib.ets should not call loadModule in pytest.
-    if ((sourceFile == nullptr) || (strcmp(sourceFile, "etsstdlib.ets") == 0)) {
+    // NOTE(fangting, #IC98Z2): etsstdlib.ets / etsstdlib.ats should not call loadModule in pytest.
+    if ((sourceFile == nullptr) || (strcmp(sourceFile, "etsstdlib.ets") == 0) ||
+        (strcmp(sourceFile, "etsstdlib.ats") == 0)) {
         return;
     }
 

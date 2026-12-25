@@ -122,7 +122,9 @@ class TestArkTsStaHeapDump(TestCase):
         # main thread: Debugger.scriptParsed
         ################################################################################################################
         response = await self.debugger_impl.recv("Debugger.scriptParsed", main_thread)
-        self.common_utils.assert_equal(response['params']['url'], self.config['file_path']['entry_ability'])
+        entry_ability_url = self.common_utils.assert_arkts_source_url(
+            response['params']['url'], self.config['file_path']['entry_ability'])
+        self.config['file_path']['entry_ability'] = entry_ability_url
         response = await self.debugger_impl.recv("Debugger.paused", main_thread)
         self.common_utils.assert_equal(response['params']['callFrames'][0]['url'],
                                        self.config['file_path']['entry_ability'])
@@ -135,7 +137,9 @@ class TestArkTsStaHeapDump(TestCase):
         # main thread: Debugger.scriptParsed
         ################################################################################################################
         response = await self.debugger_impl.recv("Debugger.scriptParsed", main_thread)
-        self.common_utils.assert_equal(response['params']['url'], self.config['file_path']['index'])
+        index_url = self.common_utils.assert_arkts_source_url(
+            response['params']['url'], self.config['file_path']['index'])
+        self.config['file_path']['index'] = index_url
         response = await self.debugger_impl.recv("Debugger.paused", main_thread)
         self.common_utils.assert_equal(response['params']['callFrames'][0]['url'],
                                        self.config['file_path']['index'])

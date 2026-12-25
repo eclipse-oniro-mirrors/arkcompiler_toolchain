@@ -65,6 +65,7 @@ protected:
     PtLocation location2 = PtLocation("test.abc", panda_file::File::EntityId(1), 2, 3);
     PtLocation location3 = PtLocation("test.abc", panda_file::File::EntityId(1), 3, 4);
     const char *source = "/test.ets";
+    const char *atsSource = "/test.ats";
     const char *nonUserFile = "/non-user-file.abc:4884";
 
     // Injects a resolved plain breakpoint at an exact location (white-box).
@@ -259,6 +260,23 @@ TEST_F(ThreadStateTest, StepIntoWithFiltering)
     state->OnSingleStep(location3, source);
     ASSERT_FALSE(state->IsPaused());
     state->OnSingleStep(location0, source);
+    ASSERT_TRUE(state->IsPaused());
+}
+
+TEST_F(ThreadStateTest, StepIntoPausesOnAtsSource)
+{
+    state->Pause();
+    state->OnSingleStep(fake, atsSource);
+    ASSERT_TRUE(state->IsPaused());
+
+    std::unordered_set<PtLocation, HashLocation> locs;
+    locs.insert(location1);
+    locs.insert(location2);
+
+    state->StepInto(locs);
+    state->OnSingleStep(location2, atsSource);
+    ASSERT_FALSE(state->IsPaused());
+    state->OnSingleStep(location3, atsSource);
     ASSERT_TRUE(state->IsPaused());
 }
 
