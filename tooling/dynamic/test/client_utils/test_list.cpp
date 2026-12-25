@@ -97,11 +97,8 @@ static void RegisterDebuggerCommandTests()
     TestUtil::RegisterTest("JsSourceTest", GetJsSourceTest());
     TestUtil::RegisterTest("JsTracingTest", GetJsTracingTest());
     TestUtil::RegisterTest("JsWatchTest", GetJsWatchTest());
-    if (!g_isEnableCMCGC) {
-        // Need support heapdump
-        TestUtil::RegisterTest("JsHeapdumpTest", GetJsHeapdumpTest());
-        TestUtil::RegisterTest("JsHeapdumpLoopTest", GetJsHeapdumpLoopTest());
-    }
+    TestUtil::RegisterTest("JsHeapdumpTest", GetJsHeapdumpTest());
+    TestUtil::RegisterTest("JsHeapdumpLoopTest", GetJsHeapdumpLoopTest());
     TestUtil::RegisterTest("JsStepintoTest", GetJsStepintoTest());
     TestUtil::RegisterTest("JsStepoutTest", GetJsStepoutTest());
     TestUtil::RegisterTest("JsStepoverTest", GetJsStepoverTest());
@@ -125,12 +122,9 @@ static void RegisterTests()
     TestUtil::RegisterTest("JsHeapusageTest", GetJsHeapusageTest());
     TestUtil::RegisterTest("JsHeapusageAsyncTest", GetJsHeapusageAsyncTest());
     TestUtil::RegisterTest("JsHeapusageStepTest", GetJsHeapusageStepTest());
-    if (!g_isEnableCMCGC) {
-        // Need support allocation tracker
-        TestUtil::RegisterTest("JsAllocationtrackTest", GetJsAllocationtrackTest());
-        TestUtil::RegisterTest("JsAllocationTrackLoopTest", GetJsAllocationTrackLoopTest());
-        TestUtil::RegisterTest("JsAllocationTrackRecursionTest", GetJsAllocationTrackRecursionTest());
-    }
+    TestUtil::RegisterTest("JsAllocationtrackTest", GetJsAllocationtrackTest());
+    TestUtil::RegisterTest("JsAllocationTrackLoopTest", GetJsAllocationTrackLoopTest());
+    TestUtil::RegisterTest("JsAllocationTrackRecursionTest", GetJsAllocationTrackRecursionTest());
     TestUtil::RegisterTest("JsJsWatchBasicTypeTest", GetJsWatchBasicTypeTest());
     TestUtil::RegisterTest("JsJsWatchSetTypeTest", GetJsWatchSetTypeTest());
     TestUtil::RegisterTest("JsJsWatchOtherTypeTest", GetJsWatchOtherTypeTest());
