@@ -308,11 +308,32 @@ DispatchResponse RuntimeImpl::GetProperties(const GetPropertiesParams &params,
         GetPromiseValue(value, outPropertyDesc);
         GetProtoOrProtoType(value, isOwn, isAccessorOnly, outPropertyDesc);
         return DispatchResponse::Ok();
+    } else if (value->IsArray(vm_) && params.IsValidRequestUsingRange()) {
+        // Fast path of getting plain array properties under range request
+        Local<ArrayRef> keys = Local<ObjectRef>(value)->GetOwnPropertiesKeysByRangeForDebugger(
+            vm_, static_cast<uint32_t>(params.GetStartIndex()), static_cast<uint32_t>(params.GetGroupCount()));
+        int32_t windowStart = 0;
+        int32_t windowEnd = static_cast<int32_t>(keys->Length(vm_));
+        CollectPropertiesFromKeys(value, keys, windowStart, windowEnd, isAccessorOnly, outPropertyDesc);
+        GetProtoOrProtoType(value, isOwn, isAccessorOnly, outPropertyDesc);
+        return DispatchResponse::Ok();
     }
     int32_t start = 0;
     Local<ArrayRef> keys = Local<ObjectRef>(value)->GetOwnPropertyNames(vm_);
     int32_t end = static_cast<int32_t>(keys->Length(vm_));
     AdjustStartAndLength(params, start, end);
+    CollectPropertiesFromKeys(value, keys, start, end, isAccessorOnly, outPropertyDesc);
+    if (!skipProto) {
+        GetProtoOrProtoType(value, isOwn, isAccessorOnly, outPropertyDesc);
+    }
+
+    return DispatchResponse::Ok();
+}
+
+void RuntimeImpl::CollectPropertiesFromKeys(Local<JSValueRef> value, Local<ArrayRef> keys,
+    int32_t start, int32_t end, bool isAccessorOnly,
+    std::vector<std::unique_ptr<PropertyDescriptor>> *outPropertyDesc)
+{
     Local<JSValueRef> name = JSValueRef::Undefined(vm_);
     for (int32_t i = start; i < end; ++i) {
         name = keys->Get(vm_, i);
@@ -346,11 +367,6 @@ DispatchResponse RuntimeImpl::GetProperties(const GetPropertiesParams &params,
         }
         outPropertyDesc->emplace_back(std::move(debuggerProperty));
     }
-    if (!skipProto) {
-        GetProtoOrProtoType(value, isOwn, isAccessorOnly, outPropertyDesc);
-    }
-
-    return DispatchResponse::Ok();
 }
 
 void RuntimeImpl::AdjustStartAndLength(const GetPropertiesParams &params, int32_t &start, int32_t &end)
