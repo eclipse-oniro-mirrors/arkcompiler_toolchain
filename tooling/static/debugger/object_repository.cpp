@@ -75,6 +75,18 @@ RemoteObject ObjectRepository::CreateFrameObject(const PtFrame &frame, const std
 {
     ASSERT(ManagedThread::GetCurrent()->GetMutatorLock()->HasLock());
 
+    auto properties = CreateFrameProperties(locals, objThis);
+
+    auto id = counter_++;
+    frames_.emplace(id, std::move(properties));
+    frameObjectIds_.push_back(id);
+
+    return RemoteObject::Object("", id, "Frame #" + std::to_string(frame.GetFrameId()));
+}
+
+std::vector<PropertyDescriptor> ObjectRepository::CreateFrameProperties(const std::map<std::string, TypedValue> &locals,
+                                                                        std::optional<RemoteObject> &objThis)
+{
     std::vector<PropertyDescriptor> properties;
     properties.reserve(locals.size());
     auto thisParamName = extension_->GetThisParameterName();
@@ -90,11 +102,34 @@ RemoteObject ObjectRepository::CreateFrameObject(const PtFrame &frame, const std
             properties.emplace_back(paramName, std::move(obj));
         }
     }
+    return properties;
+}
 
-    auto id = counter_++;
-    frames_.emplace(id, std::move(properties));
+bool ObjectRepository::RefreshFrameObject(size_t frameIndex, const std::map<std::string, TypedValue> &locals)
+{
+    ASSERT(ManagedThread::GetCurrent()->GetMutatorLock()->HasLock());
 
-    return RemoteObject::Object("", id, "Frame #" + std::to_string(frame.GetFrameId()));
+    if (frameIndex >= frameObjectIds_.size()) {
+        LOG(WARNING, DEBUGGER) << "RefreshFrameObject: unknown frame index " << frameIndex;
+        return false;
+    }
+
+    auto id = frameObjectIds_[frameIndex];
+    auto fIt = frames_.find(id);
+    if (fIt == frames_.end()) {
+        LOG(WARNING, DEBUGGER) << "RefreshFrameObject: frame object " << id << " not found";
+        return false;
+    }
+
+    // `this` is not refreshed: it cannot be assigned; its field values are
+    // read live through `objects_` anyway.
+    std::optional<RemoteObject> objThis;
+    // Replace the frame snapshot in place so the RemoteObjectId held by the
+    // client stays valid; local variables pointing to new objects are
+    // deduplicated by `objects_` (same heap object - same id) or get a new id
+    // (the old id is kept so previously sent references remain resolvable).
+    fIt->second = CreateFrameProperties(locals, objThis);
+    return true;
 }
 
 RemoteObject ObjectRepository::CreateObject(TypedValue value)

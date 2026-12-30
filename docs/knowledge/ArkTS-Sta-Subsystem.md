@@ -58,8 +58,8 @@ Where to look（任务→入口）：
 
 | 触发词或任务 | 主链路/运行时模型 | 优先入口 | 不变式/维护点 |
 |---|---|---|---|
-| `ObjectRepository` / `CreateFrameObject` / `CreateGlobalObject` / `GetProperties` / `RemoteObjectId` / `HandleScope` | 暂停时构造 frame/global 对象供 IDE 检视；GetProperties 返回 PropertyDescriptor | `debugger/object_repository.cpp/h` | **ObjectRepository 操作必须在应用线程持 mutator lock 时进行**——历史坑：内部 HandleScope/VMHandle 依赖 mutator 锁，跨线程或无锁访问致句柄悬空 |
-| `EvaluationEngine` / `PtThreadEvaluationEngine` / `EvaluateExpression` / `ExpressionWrapper` / `base64` | IDE 发 base64 字节码→Inspector::Evaluate→PtThreadEvaluationEngine 在指定 frameNumber 应用线程求值→TypedValue+异常 | `evaluation/evaluation_engine.cpp/h` `evaluation/base64.h` | **求值在目标应用线程执行**——原因：PtThreadEvaluationEngine 绑定特定 ManagedThread，操作其栈帧，跨线程访问错栈 |
+| `ObjectRepository` / `CreateFrameObject` / `CreateFrameProperties` / `RefreshFrameObject` / `frameObjectIds_` / `GetProperties` / `RemoteObjectId` / `HandleScope` | 暂停时构造 frame/global 对象供 IDE 检视；GetProperties 返回 PropertyDescriptor。Evaluate(setvalue) 后 RefreshFrameObject 按创建序索引原地重建帧快照（RemoteObjectId 不变），使 getProperties 返回 post-evaluate 值 | `debugger/object_repository.cpp/h` | **ObjectRepository 操作必须在应用线程持 mutator lock 时进行**——历史坑：内部 HandleScope/VMHandle 依赖 mutator 锁，跨线程或无锁访问致句柄悬空 |
+| `EvaluationEngine` / `PtThreadEvaluationEngine` / `EvaluateExpression` / `ExpressionWrapper` / `base64` | IDE 发 base64 字节码→Inspector::Evaluate→PtThreadEvaluationEngine 在指定 frameNumber 应用线程求值→TypedValue+异常；成功后 Inspector 经 RequestToObjectRepository→RefreshFrame 仅刷新目标帧快照 | `evaluation/evaluation_engine.cpp/h` `evaluation/base64.h` | **求值在目标应用线程执行**——原因：PtThreadEvaluationEngine 绑定特定 ManagedThread，操作其栈帧，跨线程访问错栈 |
 
 ### 调试信息缓存与混合帧
 

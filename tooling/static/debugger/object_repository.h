@@ -21,6 +21,11 @@
 #include "libarkbase/os/mutex.h"
 #include "runtime/handle_scope.h"
 
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "types/numeric_id.h"
 #include "types/property_descriptor.h"
 
@@ -43,6 +48,14 @@ public:
                                    std::optional<RemoteObject> &objThis);
     RemoteObject CreateObject(TypedValue value);
 
+    // Rebuilds the frame snapshot in place (keeping the same RemoteObjectId) so
+    // that a subsequent GetProperties on the frame scope returns post-evaluate
+    // (e.g. post-setvalue) values. `frameIndex` is the creation-order index of
+    // the frame object (as recorded by CreateFrameObject). Returns false and
+    // leaves the snapshot untouched when the index is out of range or the frame
+    // object is missing (e.g. frames were created by another path).
+    bool RefreshFrameObject(size_t frameIndex, const std::map<std::string, TypedValue> &locals);
+
     std::vector<PropertyDescriptor> GetProperties(RemoteObjectId id, bool generatePreview);
 
 private:
@@ -50,6 +63,8 @@ private:
 
     RemoteObject CreateObject(coretypes::TaggedValue value);
     RemoteObject CreateObject(ObjectHeader *object);
+    std::vector<PropertyDescriptor> CreateFrameProperties(const std::map<std::string, TypedValue> &locals,
+                                                          std::optional<RemoteObject> &objThis);
     std::vector<PropertyDescriptor> GetProperties(RemoteObjectId id);
 
     std::optional<ObjectPreview> CreateObjectPreview(RemoteObject &remobj);
@@ -59,6 +74,9 @@ private:
     HandleScope<ObjectHeader *> scope_;
     RemoteObjectId counter_ {GLOBAL_OBJECT_ID + 1};
     std::map<RemoteObjectId, std::vector<PropertyDescriptor>> frames_;
+    // Frame object ids in creation order, needed to refresh frame snapshots in
+    // place after an evaluate (setvalue) writes to frame locals
+    std::vector<RemoteObjectId> frameObjectIds_;
     std::map<RemoteObjectId, VMHandle<ObjectHeader>> objects_;
 };
 }  // namespace ark::tooling::inspector
