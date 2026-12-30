@@ -33,7 +33,7 @@ Where to look（任务→入口）：
 
 | 触发词或任务 | 主链路/运行时模型 | 优先入口 | 不变式/维护点 |
 |---|---|---|---|
-| `InspectorServer` / `OnCallDebugger*` / `OnCallRuntime*` / `CallDebuggerPaused` / `CallDebuggerScriptParsed` | WebSocket 收 CDP JSON → Server::OnCall 注册的 handler → 分发到 Inspector → 构造 JsonObjectBuilder 响应（callFrames/scopes/remoteObjects） | `inspector_server.cpp/h` | **server 线程方法与应用线程方法不可混用**——原因：DebuggableThread 头注释显式标注 Continue/StepInto/IsPaused 在 server 线程、OnMethodEntry/OnSingleStep/OnException 在 app 线程，跨线程调用破坏 mutex_ 状态机 |
+| `InspectorServer` / `OnCallDebugger*` / `OnCallRuntime*` / `CallDebuggerPaused` / `CallDebuggerScriptParsed` | WebSocket 收 CDP JSON → Server::OnCall 注册的 handler → 分发到 Inspector → 构造 JsonObjectBuilder 响应（callFrames/scopes/remoteObjects） | `inspector_server.cpp/h` | **server 线程方法与应用线程方法不可混用**——原因：DebuggableThread 头注释显式标注 Continue/StepInto/IsPaused 在 server 线程、OnMethodEntry/OnSingleStep/OnException 在 app 线程，跨线程调用破坏 mutex_ 状态机；**静态侧 `Debugger.scriptParsed` params 恒带 `isStatic: true`**——原因：该扩展字段是 IDE 区分静态/动态脚本的依据，动态侧不携带、IDE 缺省视为动态，漏发致静态脚本被按动态处理 |
 | `SessionManager` / `GetSessionIdByThread` / `GetThreadBySessionId` / `AddSession` / `RemoveSession` | 维护 PtThread↔sessionId 映射，受 mutex_ 保护 | `session_manager.cpp/h` | **会话映射查询必须持锁**——原因：多线程并发连接/断开会使 std::map 迭代器失效 |
 | `SourceManager` / `GetScriptId` / `GetSourceFileName` / `ScriptId` | 源文件名↔ScriptId 双向映射，CDP `Debugger.scriptParsed` 用 | `source_manager.cpp/h` | **ScriptId 空间与 BreakpointId/RemoteObjectId 独立**——原因：numeric_id.h 各 ID 类型独立计数，混用致会话映射错乱 |
 
@@ -92,6 +92,7 @@ Where to look（任务→入口）：
 - **必须**在 Inspector 每次操作前调用 CheckVmDead()——原因：VM 死亡后 isVmDead_=true，未守卫会访问已释放运行时
 - **禁止**跨线程调用 DebuggableThread 的 server 线程方法（Continue/StepInto/IsPaused）或 app 线程方法（OnMethodEntry/OnSingleStep/OnException）——原因：mutex_ 保护的状态机按线程归属设计，跨线程调用破坏暂停/步进语义
 - **必须**在新增 CDP 方法处理器时同时注册 OnCall handler 与 Inspector 实现方法——原因：仅注册 handler 不接线，IDE 请求无响应；仅实现方法不注册，消息到不了
+- **必须**保持 `CallDebuggerScriptParsed` 的 params 携带 `isStatic: true` 扩展字段——原因：静态侧恒带、动态侧不携带，IDE 缺省视为动态；删除或漏发致静态脚本被 IDE 按动态处理（精确断言见 `tests/inspector_server.cpp` 的 `ServerTest.CallDebuggerScriptParsed`）
 - **禁止**在 Reset() 中清除 BREAK_ON_START——原因：该步类刻意跨重连保留断起点语义，清除致初始入口不暂停
 - **必须**改连接后端后同时验证 ASIO 与 OHOS 两平台构建——历史坑：两后端无运行时分支，漏验证另一平台静默编译失败
 

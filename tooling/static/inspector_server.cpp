@@ -157,6 +157,7 @@ void InspectorServer::CallDebuggerScriptParsed(ScriptId scriptId, std::string_vi
         params.AddProperty("endLine", std::numeric_limits<int>::max());
         params.AddProperty("endColumn", std::numeric_limits<int>::max());
         params.AddProperty("hash", "");
+        params.AddProperty("isStatic", true);
     });
 }
 
