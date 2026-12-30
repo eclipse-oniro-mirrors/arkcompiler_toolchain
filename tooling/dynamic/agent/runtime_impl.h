@@ -215,6 +215,10 @@ private:
         std::vector<std::unique_ptr<PropertyDescriptor>> *outPropertyDesc,
         const GetPropertiesParams &params);
 
+    void CollectPropertiesFromKeys(Local<JSValueRef> value, Local<ArrayRef> keys,
+        int32_t start, int32_t end, bool isAccessorOnly,
+        std::vector<std::unique_ptr<PropertyDescriptor>> *outPropertyDesc);
+
     void AdjustStartAndLength(const GetPropertiesParams &params, int32_t &start, int32_t &length);
 
     std::string ModifySizeInDescription(const std::string &description, uint32_t size);
@@ -242,6 +246,7 @@ private:
     static constexpr uint32_t NO_NEED_TO_ADJUST_SIZE {0};
 
     friend class DebuggerImpl;
+    friend class RuntimeImplFriendTest;
 };
 }  // namespace panda::ecmascript::tooling
 #endif
